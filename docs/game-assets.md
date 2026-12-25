@@ -8,7 +8,7 @@ Each shipped drive file is listed with source and licence. CC0 waives copyright 
 
 | File | Source | Licence | Notes |
 |---|---|---|---|
-| `public/game/bracken.glb` | Owner upload `Bracken.glb`, meshopt-compressed for the play bundle | Bought by the owner on Sketchfab from Kestrel_Rook_04, then modified. Kept out of the public repo | Geometry, proportions and materials preserved. Nodes: `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR`, `Spare`, `Bracken_Body`. Units metres, front +Z. About 36k drawn triangles as supplied. |
+| `public/game/bracken.glb` | Owner upload `Bracken.glb`, meshopt-compressed for the play bundle | Modified version of a model the owner purchased on Sketchfab. Not covered by any open licence for reuse | Geometry, proportions and materials preserved. Nodes: `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR`, `Spare`, `Bracken_Body`. Units metres, front +Z. About 36k drawn triangles as supplied. |
 
 ## Environment and traffic
 

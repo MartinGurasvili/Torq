@@ -29,7 +29,7 @@ pnpm dev
 
 Open <http://localhost:3000>. No environment file is needed. The database is created and seeded in `data/` on first use.
 
-**The Expedition car model is not in this repository.** `public/game/bracken.glb` is a purchased asset, so a fresh clone does not include it. Without it, `/expedition` shows its poster, but starting a drive ends with "The 3D pass could not start". The route book and the rest of the site still work. To enable the drive, put your licensed copy at `public/game/bracken.glb`. Git ignores that path.
+**The Expedition car model is not open source.** `public/game/bracken.glb` is included so the drive works from a fresh clone. It is a modified version of a model purchased on Sketchfab, and no open licence covers its reuse. See [Assets and licences](#assets-and-licences).
 
 **Staff sign-in:** the first staff sign-in attempt, or `pnpm seed:local`, creates local accounts and writes their password and TOTP secrets to `data/local-staff-bootstrap.txt`. Never commit that file. See [docs/admin.md](docs/admin.md).
 
@@ -87,7 +87,7 @@ Don't run `pnpm build` in a checkout where `pnpm dev` is running. Build in a sep
 
 One test currently fails: "changes outcome when the seed changes" in `tests/drive/determinism.test.ts`. It compares two seeds at 64 m, but every route now starts with the same 72 m straight.
 
-The browser tests need Playwright's browsers and, for the drive, the car model:
+The browser tests need Playwright's browsers:
 
 ```sh
 pnpm exec playwright install --with-deps
@@ -140,7 +140,7 @@ Setting an Instagram token or secret also makes audience reporting refuse import
 
 | Asset | Source | Licence |
 |---|---|---|
-| Expedition car (`bracken.glb`, not included) | Bought on Sketchfab from Kestrel_Rook_04, then modified | Sketchfab purchase licence. Do not redistribute the model. |
+| Expedition car (`public/game/bracken.glb`) | Modified version of a model purchased on Sketchfab | No open licence. Don't reuse, extract or redistribute it. |
 | Pines, boulder, rocks, peak, traffic car, asphalt and snow textures | [Tevy](https://tevy.dev) | CC0 1.0 |
 | Basis Universal transcoder (`public/game/basis`) | [Binomial](https://github.com/BinomialLLC/basis_universal), via three.js | Apache 2.0 |
 | Logo, favicon and Field tee photographs | Supplied by TORQ | All rights reserved |
@@ -151,7 +151,7 @@ File-by-file sources for the game are in [docs/game-assets.md](docs/game-assets.
 
 ## Current status
 
-**Working locally:** shop, bag, route book, rewards, archive, journal, enquiries and staff admin. The drive also works once the car model is in place.
+**Working locally:** shop, bag, Expedition drive, route book, rewards, archive, journal, enquiries and staff admin.
 
 **Mock or local only:**
 

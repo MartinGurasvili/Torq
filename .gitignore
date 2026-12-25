@@ -28,9 +28,6 @@ data/
 /reporting-evidence/
 /journal-instagram-derivatives/
 
-# licensed asset, not redistributable from a public repo (see README)
-/public/game/bracken.glb
-
 # source model archives
 *.zip
 *.blend
