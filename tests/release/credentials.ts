@@ -1,0 +1,40 @@
+/** Names only. Values must never be logged or committed. */
+export const LIVE_CREDENTIAL_NAMES = [
+  "SHOPIFY_STORE_DOMAIN",
+  "SHOPIFY_API_VERSION",
+  "SHOPIFY_STOREFRONT_PRIVATE_TOKEN",
+  "SHOPIFY_ADMIN_CLIENT_ID",
+  "SHOPIFY_ADMIN_CLIENT_SECRET",
+  "SHOPIFY_WEBHOOK_SECRET",
+  "SHOPIFY_CUSTOMER_CLIENT_ID",
+  "TAPSTITCH_API_TOKEN",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+  "MAIL_PROVIDER_KEY",
+  "INSTAGRAM_ACCESS_TOKEN",
+  "INSTAGRAM_APP_SECRET",
+  "INSTAGRAM_CLIENT_SECRET",
+  "THREADS_ACCESS_TOKEN",
+  "THREADS_APP_SECRET",
+  "TIKTOK_ACCESS_TOKEN",
+  "TIKTOK_CLIENT_SECRET",
+  "TIKTOK_CLIENT_KEY",
+  "YOUTUBE_CLIENT_SECRET",
+  "YOUTUBE_REFRESH_TOKEN",
+  "YOUTUBE_API_KEY",
+  "GOOGLE_CLIENT_SECRET",
+  "GOOGLE_REFRESH_TOKEN",
+  "PARTNERSHIPS_INBOX",
+] as const;
+
+export const SITE_ORIGIN =
+  process.env.TORQ_SITE_ORIGIN?.replace(/\/$/, "") ?? "http://127.0.0.1:3000";
+
+export const SAMPLE_TEE = {
+  slug: "field-tee",
+  sku: "TORQ-FT-SAGE-M",
+  variantId: "var_field_tee_sage_m",
+  priceMinor: 4000,
+  rewardPercent: 15,
+  discountedMinor: 3400,
+} as const;
