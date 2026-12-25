@@ -1,0 +1,56 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# next
+.next/
+out/
+next-env.d.ts
+
+# local data and secrets
+data/
+.data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# local data written to the repo root when TORQ_DATA_DIR is set but blank
+/session-secret
+/token-key
+/enquiry-key
+/local-staff-bootstrap.txt
+/uploads/
+/reporting-evidence/
+/journal-instagram-derivatives/
+
+# licensed asset, not redistributable from a public repo (see README)
+/public/game/bracken.glb
+
+# source model archives
+*.zip
+*.blend
+*.blend1
+*.fbx
+
+# tests, captures and logs
+coverage/
+playwright-report/
+test-results/
+blob-report/
+captures/
+*.webm
+*.log
+
+# tooling
+.turbo/
+*.tsbuildinfo
+.eslintcache
+
+# os
+.DS_Store
+Thumbs.db
