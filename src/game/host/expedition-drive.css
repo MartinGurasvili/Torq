@@ -1,0 +1,384 @@
+.expedition-stage .expedition-poster {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  background: var(--torq-near);
+}
+
+.expedition-stage .expedition-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.expedition-stage .expedition-hud,
+.expedition-stage .expedition-start,
+.expedition-stage .expedition-paused,
+.expedition-stage .expedition-load,
+.expedition-stage .expedition-result {
+  background: var(--torq-ivory);
+  color: var(--torq-deep);
+  border: 1px solid color-mix(in srgb, var(--torq-deep) 16%, transparent);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.expedition-stage .expedition-hud {
+  position: absolute;
+  z-index: 2;
+  inset: 12px 12px auto auto;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  max-width: min(280px, calc(100% - 24px));
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--torq-near);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-shadow: none;
+  pointer-events: none;
+}
+
+.expedition-stage .expedition-speedo,
+.expedition-stage .expedition-stat,
+.expedition-stage .expedition-goal {
+  background: color-mix(in srgb, var(--torq-ivory) 92%, transparent);
+  color: var(--torq-near);
+  border: 1px solid color-mix(in srgb, var(--torq-deep) 18%, transparent);
+}
+
+.expedition-stage .expedition-speedo {
+  position: relative;
+  width: 118px;
+  padding: 6px 8px 8px;
+  text-align: center;
+}
+
+.expedition-stage .expedition-speedo svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.expedition-stage .expedition-speedo path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--torq-deep) 22%, transparent);
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.expedition-stage .expedition-speedo-value {
+  stroke: var(--torq-deep);
+}
+
+.expedition-stage .expedition-speedo strong {
+  display: block;
+  margin-top: -18px;
+  font-size: 1.45rem;
+  letter-spacing: 0.02em;
+}
+
+.expedition-stage .expedition-stat,
+.expedition-stage .expedition-goal {
+  min-width: 148px;
+  padding: 6px 10px;
+  text-align: right;
+}
+
+.expedition-stage .expedition-stat strong,
+.expedition-stage .expedition-goal strong {
+  display: block;
+  font-size: 0.95rem;
+}
+
+.expedition-stage .expedition-goal-track {
+  display: block;
+  height: 4px;
+  margin-top: 5px;
+  background: color-mix(in srgb, var(--torq-deep) 14%, transparent);
+}
+
+.expedition-stage .expedition-goal-track span {
+  display: block;
+  height: 100%;
+  background: var(--torq-deep);
+}
+
+.expedition-stage .expedition-goal-next {
+  border-color: var(--torq-deep);
+  background: color-mix(in srgb, var(--torq-ivory) 78%, #f3d7a1);
+}
+
+.expedition-stage .expedition-goal-next strong {
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
+}
+
+.expedition-stage .expedition-goal-next .expedition-goal-track span {
+  background: #8a4b12;
+}
+
+.expedition-stage .expedition-hud em {
+  color: var(--torq-sage);
+  font-family: var(--torq-font-mono);
+  font-style: normal;
+  letter-spacing: 0.12em;
+}
+
+.expedition-stage .expedition-warning {
+  max-width: min(280px, calc(100vw - 24px));
+  padding: 6px 8px;
+  background: #f3d7a1;
+  color: var(--torq-near);
+  border: 0;
+  text-align: right;
+}
+
+.expedition-stage .expedition-start {
+  z-index: 2;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  gap: 10px;
+  padding: 16px;
+}
+
+.expedition-stage .expedition-start p {
+  margin: 0;
+}
+
+.expedition-stage .expedition-controls {
+  z-index: 2;
+  background: transparent;
+  border-top: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.expedition-stage .expedition-controls .torq-btn {
+  padding-inline: 8px;
+}
+
+.expedition-stage .expedition-controls .torq-btn-control,
+.expedition-stage .expedition-start .torq-btn,
+.expedition-stage .expedition-result .torq-btn {
+  background: var(--torq-ivory);
+  color: var(--torq-deep);
+  border: 1px solid var(--torq-deep);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.expedition-stage .expedition-controls .torq-btn-solid,
+.expedition-stage .expedition-start .torq-btn-solid,
+.expedition-stage .expedition-result .torq-btn-solid {
+  background: var(--torq-deep);
+  color: var(--torq-ivory);
+  border: 1px solid var(--torq-deep);
+}
+
+.expedition-stage .expedition-controls .torq-btn-control:hover,
+.expedition-stage .expedition-controls .torq-btn-control:focus-visible,
+.expedition-stage .expedition-result .torq-btn:hover,
+.expedition-stage .expedition-result .torq-btn:focus-visible,
+.expedition-stage .expedition-start .torq-btn:hover,
+.expedition-stage .expedition-start .torq-btn:focus-visible {
+  background: var(--torq-ivory);
+  color: var(--torq-deep);
+}
+
+.expedition-stage .expedition-controls .torq-btn-solid:hover,
+.expedition-stage .expedition-controls .torq-btn-solid:focus-visible,
+.expedition-stage .expedition-start .torq-btn-solid:hover,
+.expedition-stage .expedition-start .torq-btn-solid:focus-visible,
+.expedition-stage .expedition-result .torq-btn-solid:hover,
+.expedition-stage .expedition-result .torq-btn-solid:focus-visible {
+  background: var(--torq-deep);
+  color: var(--torq-ivory);
+}
+
+.expedition-stage .expedition-controls a.torq-btn-control,
+.expedition-stage .expedition-controls a.torq-btn-control:visited,
+.expedition-stage .expedition-controls a.torq-btn-control:hover,
+.expedition-stage .expedition-controls a.torq-btn-control:focus-visible,
+.expedition-stage .expedition-result a.torq-btn:not(.torq-btn-solid),
+.expedition-stage .expedition-result a.torq-btn:not(.torq-btn-solid):visited,
+.expedition-stage .expedition-result a.torq-btn:not(.torq-btn-solid):hover,
+.expedition-stage .expedition-result a.torq-btn:not(.torq-btn-solid):focus-visible {
+  color: var(--torq-deep);
+}
+
+.expedition-stage .expedition-start a.torq-btn-solid,
+.expedition-stage .expedition-start a.torq-btn-solid:visited,
+.expedition-stage .expedition-start a.torq-btn-solid:hover,
+.expedition-stage .expedition-result a.torq-btn-solid,
+.expedition-stage .expedition-result a.torq-btn-solid:visited,
+.expedition-stage .expedition-result a.torq-btn-solid:hover {
+  color: var(--torq-ivory);
+}
+
+.expedition-page {
+  height: calc(100dvh - 73px);
+}
+
+.expedition-stage .expedition-load {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: min(320px, calc(100% - 32px));
+  padding: 22px 20px 20px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.expedition-stage .expedition-count,
+.expedition-stage .expedition-paused {
+  position: static;
+  inset: auto;
+  transform: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--torq-deep);
+  font-family: var(--torq-font-sans);
+  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  z-index: 3;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.expedition-stage .expedition-paused {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 42%;
+  padding: 14px 22px;
+  background: var(--torq-ivory);
+  border: 1px solid color-mix(in srgb, var(--torq-deep) 16%, transparent);
+  transform: translate(-50%, -50%);
+  font-size: 1.1rem;
+}
+
+.expedition-stage .expedition-load-copy {
+  margin: 0;
+  color: var(--torq-sage);
+  font-family: var(--torq-font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.expedition-stage .expedition-result {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100% - 28px));
+  max-height: calc(100% - 28px);
+  overflow: auto;
+  align-content: start;
+  padding: 20px;
+}
+
+.expedition-stage .expedition-result-copy,
+.expedition-stage .expedition-result-note {
+  margin: 0;
+  color: var(--torq-deep);
+  font-family: var(--torq-font-sans);
+  font-style: normal;
+}
+
+@media (min-width: 960px) and (min-height: 501px) {
+  .expedition-stage .expedition-controls {
+    display: none;
+  }
+}
+
+@media (min-width: 960px) {
+  .expedition-stage .expedition-start {
+    left: 24px;
+    right: auto;
+    width: min(420px, calc(100% - 48px));
+  }
+
+  .expedition-stage .expedition-controls {
+    left: 50%;
+    right: auto;
+    width: min(640px, calc(100% - 48px));
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .expedition-stage .expedition-start {
+    animation: torq-rise 420ms var(--torq-ease) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .expedition-stage .expedition-start {
+    animation: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .expedition-page {
+    height: calc(100dvh - 61px);
+    grid-template-rows: 1fr;
+    padding: 4px 8px 6px;
+  }
+  .expedition-bar {
+    display: none;
+  }
+  .expedition-stage {
+    height: 100%;
+    min-height: 240px;
+  }
+  .expedition-stage .expedition-hud {
+    inset: 6px 6px auto auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: flex-start;
+    max-width: min(420px, calc(100% - 12px));
+    gap: 4px;
+    font-size: 0.74rem;
+  }
+  .expedition-stage .expedition-speedo {
+    width: 84px;
+  }
+  .expedition-stage .expedition-stat,
+  .expedition-stage .expedition-goal {
+    min-width: 108px;
+    padding: 4px 8px;
+  }
+  .expedition-stage .expedition-controls {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .expedition-stage .expedition-start {
+    top: auto;
+    bottom: 8px;
+  }
+  .expedition-stage .expedition-result {
+    width: min(520px, calc(100% - 24px));
+    padding: 12px;
+    gap: 8px;
+  }
+}
