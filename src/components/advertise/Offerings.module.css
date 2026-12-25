@@ -1,0 +1,48 @@
+.section {
+  display: grid;
+  gap: 12px;
+}
+
+.section h2,
+.item h3 {
+  margin: 0;
+  color: #173b2a;
+}
+
+.section p,
+.item p {
+  margin: 0;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.item {
+  border: 1px solid #173b2a;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.item a {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  color: #173b2a;
+}
+
+.item a:focus-visible {
+  outline: 3px solid #fcf8ee;
+  box-shadow: 0 0 0 6px #173b2a;
+}
+
+@media (min-width: 900px) {
+  .list {
+    grid-template-columns: 1fr 1fr;
+  }
+}

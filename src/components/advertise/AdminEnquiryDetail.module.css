@@ -1,0 +1,44 @@
+.detail,
+.form,
+.history {
+  display: grid;
+  gap: 10px;
+}
+
+.detail h1,
+.detail p {
+  margin: 0;
+  color: #173b2a;
+}
+
+.brief {
+  white-space: pre-wrap;
+}
+
+.form label,
+.form select,
+.form button {
+  display: grid;
+  gap: 6px;
+}
+
+.form select,
+.form button {
+  min-height: 48px;
+  border: 1px solid #173b2a;
+  background: #fcf8ee;
+  color: #173b2a;
+  font: inherit;
+  padding: 8px 12px;
+}
+
+.form button {
+  background: #173b2a;
+  color: #fcf8ee;
+}
+
+.form select:focus-visible,
+.form button:focus-visible {
+  outline: 3px solid #fcf8ee;
+  box-shadow: 0 0 0 6px #173b2a;
+}

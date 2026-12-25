@@ -1,0 +1,18 @@
+:root {
+  --torq-ivory: #fcf8ee;
+  --torq-sage: #536653;
+  --torq-deep: #173b2a;
+  --torq-near: #121713;
+  --torq-orange: #c46a2d;
+  --torq-silver: #c5c1b7;
+  --torq-focus: #fcf8ee;
+  --torq-focus-outer: #173b2a;
+  --torq-gutter: 16px;
+  --torq-header-offset: 112px;
+  --torq-target: 48px;
+  --torq-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --torq-max: 1440px;
+  --torq-font-sans: var(--font-inter), "Segoe UI", sans-serif;
+  --torq-font-caption: var(--font-bodoni), "Times New Roman", serif;
+  --torq-font-mono: var(--font-plex), ui-monospace, monospace;
+}

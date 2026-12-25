@@ -1,0 +1,300 @@
+.editorial-page,
+.legal-page,
+.admin-page,
+.archive-page,
+.journal-page {
+  --ed-ivory: var(--torq-ivory, #fcf8ee);
+  --ed-sage: var(--torq-sage, #536653);
+  --ed-green: var(--torq-deep, #173b2a);
+  --ed-ink: var(--torq-near, #121713);
+  color: var(--ed-green);
+  background: var(--ed-ivory);
+  min-height: 100%;
+}
+
+.editorial-page .editorial-wrap,
+.legal-page .editorial-wrap,
+.archive-page .editorial-wrap,
+.journal-page .editorial-wrap,
+.admin-page .editorial-wrap {
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 24px 0 48px;
+}
+
+.editorial-page .editorial-kicker,
+.legal-page .editorial-kicker,
+.archive-page .editorial-kicker,
+.journal-page .editorial-kicker,
+.admin-page .editorial-kicker {
+  font-family: var(--torq-font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.editorial-page .editorial-title,
+.legal-page .editorial-title,
+.archive-page .editorial-title,
+.journal-page .editorial-title,
+.admin-page .editorial-title {
+  font-family: var(--torq-font-caption, "Bodoni Moda", Georgia, serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(32px, 6vw, 56px);
+  line-height: 1.1;
+  margin: 8px 0 16px;
+}
+
+.editorial-page .editorial-copy,
+.legal-page .editorial-copy,
+.journal-page .editorial-copy,
+.admin-page .editorial-copy {
+  max-width: 68ch;
+  font-family: var(--torq-font-sans, Inter, system-ui, sans-serif);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.archive-page .archive-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (min-width: 960px) {
+  .archive-page .archive-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.archive-page .archive-card,
+.journal-page .journal-card,
+.admin-page .admin-card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  background: transparent;
+}
+
+.archive-page .archive-print,
+.journal-page .journal-print,
+.admin-page .admin-print {
+  background: #efe8d8;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+}
+
+.archive-page .archive-print img,
+.journal-page .journal-print img,
+.admin-page .admin-print img,
+.archive-page .reader-print img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.editorial-home-mark {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.archive-page .archive-print svg,
+.journal-page .journal-print svg,
+.admin-page .admin-print svg,
+.archive-page .reader-print svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.archive-page .torq-caption,
+.journal-page .torq-caption,
+.admin-page .torq-caption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-top: 8px;
+  font-family: var(--torq-font-caption, "Bodoni Moda", Georgia, serif);
+  font-style: italic;
+}
+
+.archive-page .torq-caption i,
+.journal-page .torq-caption i,
+.admin-page .torq-caption i {
+  min-width: 0;
+}
+
+.archive-page .torq-caption b,
+.journal-page .torq-caption b,
+.admin-page .torq-caption b {
+  white-space: nowrap;
+}
+
+.archive-page .reader-layout {
+  display: grid;
+  gap: 24px;
+}
+
+@media (min-width: 960px) {
+  .archive-page .reader-layout {
+    grid-template-columns: minmax(0, 1.6fr) minmax(240px, 0.8fr);
+  }
+}
+
+.archive-page .reader-print {
+  background: #d9d1c1;
+}
+
+.archive-page .reader-nav,
+.journal-page .journal-nav,
+.admin-page .admin-nav,
+.legal-page .legal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.archive-page .reader-nav a,
+.journal-page .journal-nav a,
+.admin-page .admin-nav a,
+.admin-page .admin-nav button,
+.legal-page .legal-nav a,
+.editorial-footer a,
+.admin-page .torq-btn,
+.archive-page .torq-btn {
+  min-height: 48px;
+  min-width: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid var(--ed-green);
+  background: var(--ed-ivory);
+  color: var(--ed-green);
+  text-decoration: none;
+  font-family: var(--torq-font-sans, Inter, system-ui, sans-serif);
+}
+
+.admin-page .torq-btn[data-primary="true"],
+.archive-page .torq-btn[data-primary="true"] {
+  background: var(--ed-green);
+  color: var(--ed-ivory);
+}
+
+.editorial-page :focus-visible,
+.legal-page :focus-visible,
+.archive-page :focus-visible,
+.journal-page :focus-visible,
+.admin-page :focus-visible,
+.editorial-footer :focus-visible {
+  outline: 3px solid var(--ed-ivory);
+  box-shadow: 0 0 0 6px var(--ed-ink);
+}
+
+.journal-page .journal-instagram {
+  margin-top: 40px;
+}
+
+.journal-page .journal-instagram h2 {
+  margin: 0 0 12px;
+  font-size: clamp(1.2rem, 3vw, 1.6rem);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.journal-page .journal-body {
+  max-width: 68ch;
+  font-family: var(--torq-font-sans, Inter, system-ui, sans-serif);
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.journal-page .journal-body h2,
+.journal-page .journal-body h3 {
+  font-family: var(--torq-font-caption, "Bodoni Moda", Georgia, serif);
+  font-style: italic;
+  font-weight: 500;
+  margin: 1.2em 0 0.4em;
+}
+
+.journal-page .journal-body a {
+  text-decoration: underline;
+}
+
+.journal-page .sponsored-label {
+  display: inline-block;
+  border: 1px solid var(--ed-green);
+  padding: 4px 8px;
+  font-family: var(--torq-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.editorial-footer {
+  border-top: 1px solid color-mix(in srgb, var(--ed-green, #173b2a) 30%, transparent);
+  padding: 24px 16px 40px;
+  background: var(--torq-ivory, #fcf8ee);
+  color: var(--torq-green, #173b2a);
+}
+
+.editorial-footer .footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  width: min(1120px, 100%);
+  margin: 0 auto;
+}
+
+.admin-page .admin-form {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.admin-page .admin-form label,
+.admin-page .admin-stack label {
+  display: grid;
+  gap: 6px;
+  font-family: var(--torq-font-sans, Inter, system-ui, sans-serif);
+}
+
+.admin-page .admin-form input,
+.admin-page .admin-stack input,
+.admin-page .admin-stack textarea,
+.admin-page .admin-stack select {
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--ed-green);
+  background: #fff;
+  color: var(--ed-ink);
+  font: inherit;
+}
+
+.admin-page .admin-queue {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-page .admin-error {
+  color: var(--ed-ink);
+  background: #f3e1c8;
+  padding: 12px;
+}
+
+.admin-page .admin-stack-list {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-page .admin-meta {
+  font-family: var(--torq-font-sans, Inter, system-ui, sans-serif);
+  font-size: 15px;
+}
+
+.admin-page .admin-card .editorial-title {
+  font-size: 28px;
+}

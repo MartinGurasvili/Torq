@@ -1,0 +1,109 @@
+.form,
+.receipt {
+  display: grid;
+  gap: 14px;
+}
+
+.form {
+  grid-template-columns: 1fr;
+}
+
+.field,
+.fieldset {
+  display: grid;
+  gap: 6px;
+  color: #173b2a;
+}
+
+.field input,
+.field textarea,
+.submit {
+  min-height: 48px;
+  border: 1px solid #173b2a;
+  background: #fcf8ee;
+  color: #121713;
+  font: inherit;
+  padding: 10px 12px;
+}
+
+.field textarea {
+  min-height: 140px;
+  resize: vertical;
+}
+
+.fieldset {
+  border: 1px solid #173b2a;
+  padding: 12px;
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+}
+
+.dates {
+  display: grid;
+  gap: 10px;
+}
+
+.submit {
+  background: #173b2a;
+  color: #fcf8ee;
+  cursor: pointer;
+}
+
+.submit:disabled {
+  opacity: 0.7;
+}
+
+.field input:focus-visible,
+.field textarea:focus-visible,
+.submit:focus-visible,
+.check input:focus-visible {
+  outline: 3px solid #fcf8ee;
+  box-shadow: 0 0 0 6px #173b2a;
+}
+
+.error,
+.summary {
+  color: #173b2a;
+  font-weight: 650;
+}
+
+.summary {
+  border: 1px solid #173b2a;
+  padding: 10px 12px;
+}
+
+.privacy,
+.receipt p {
+  margin: 0;
+}
+
+.mono {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.honeypot {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+@media (min-width: 900px) {
+  .form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .fieldset,
+  .field:has(textarea),
+  .privacy,
+  .submit,
+  .summary {
+    grid-column: 1 / -1;
+  }
+}

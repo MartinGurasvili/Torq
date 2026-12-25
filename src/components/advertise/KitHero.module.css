@@ -1,0 +1,35 @@
+.hero {
+  margin: 0;
+}
+
+.frame {
+  background: #efe8d8;
+  overflow: hidden;
+}
+
+.art {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 7;
+  object-fit: cover;
+}
+
+.caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  color: #173b2a;
+  font-size: 0.95rem;
+}
+
+.caption i {
+  font-family: "Bodoni Moda", "Times New Roman", serif;
+  font-style: italic;
+}
+
+.caption .torq-logo {
+  height: 16px;
+  width: auto;
+}

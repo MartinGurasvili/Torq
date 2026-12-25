@@ -1,0 +1,103 @@
+.checkoutPage,
+.returnPage,
+.accountPage {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+  color: #121713;
+  background: #fcf8ee;
+}
+
+.banner {
+  margin: 0 0 1.25rem;
+  padding: 0.85rem 1rem;
+  background: #536653;
+  color: #fcf8ee;
+}
+
+.title {
+  margin: 0 0 0.75rem;
+  font-size: 1.75rem;
+  color: #173b2a;
+}
+
+.lead,
+.empty,
+.error,
+.pending {
+  margin: 0 0 1rem;
+  line-height: 1.5;
+}
+
+.lines {
+  list-style: none;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.line {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid #536653;
+}
+
+.totals {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1.25rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.button,
+.linkButton {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0.7rem 1.1rem;
+  border: 2px solid #173b2a;
+  background: #173b2a;
+  color: #fcf8ee;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.secondary {
+  background: #fcf8ee;
+  color: #173b2a;
+}
+
+.button:focus-visible,
+.linkButton:focus-visible,
+.secondary:focus-visible {
+  outline: 3px solid #fcf8ee;
+  box-shadow: 0 0 0 6px #173b2a;
+}
+
+.mono {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .checkoutPage,
+  .returnPage,
+  .accountPage {
+    padding: 2rem 1.5rem 4rem;
+  }
+}
