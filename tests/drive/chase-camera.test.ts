@@ -41,11 +41,12 @@ describe("chase camera framing", () => {
     expect(projected.fullyVisible).toBe(true);
     expect(projected.widthFrac).toBeGreaterThanOrEqual(0.15);
     expect(projected.widthFrac).toBeLessThanOrEqual(0.25);
-    expect(projected.minY).toBeGreaterThan(height <= 430 ? 0.229 : 0.22);
-    expect(projected.maxY).toBeLessThan(height <= 430 ? 0.691 : 0.985);
-    expect(projected.heightFrac).toBeLessThan(height <= 430 ? 0.46 : 0.58);
-    expect((projected.minX + projected.maxX) * 0.5).toBeGreaterThan(0.42);
-    expect((projected.minX + projected.maxX) * 0.5).toBeLessThan(0.58);
+    expect(projected.minY).toBeGreaterThan(height <= 430 ? 0.229 : 0.48);
+    expect(projected.maxY).toBeLessThan(height <= 430 ? 0.691 : 0.8);
+    expect(projected.maxY).toBeGreaterThan(height <= 430 ? 0.4 : 0.62);
+    expect(projected.heightFrac).toBeLessThan(height <= 430 ? 0.46 : 0.32);
+    expect((projected.minX + projected.maxX) * 0.5).toBeGreaterThan(height <= 430 ? 0.42 : 0.36);
+    expect((projected.minX + projected.maxX) * 0.5).toBeLessThan(height <= 430 ? 0.58 : 0.52);
   });
 
   it("keeps the chase camera on the road and looking into a bend", () => {

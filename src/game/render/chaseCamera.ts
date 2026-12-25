@@ -124,14 +124,16 @@ export function placeChaseCamera(input: ChaseCameraInput): CarScreenBox {
   const camHeading = car.heading + headingNorm * 0.04;
   const rightX = -Math.cos(camHeading);
   const rightZ = Math.sin(camHeading);
-  let back = (landscape ? 8.1 : desiredDistance(camera) * 1.14) * (crashed ? 1.1 : 1);
-  let height = landscape ? 2.05 : portrait ? 4.2 : 3.85;
-  let side = 0;
+  let back = (landscape ? 8.1 : desiredDistance(camera) * 1.22) * (crashed ? 1.1 : 1);
+  let height = landscape ? 2.05 : portrait ? 5.1 : 5.35;
+  let side = landscape ? 0 : 0.42;
   const tight = Math.abs(follow?.curvatureMilliDegPerM ?? 0) > 400;
-  let lookBlend = landscape ? 0.08 : portrait ? 0.46 : 0.24;
-  if (tight) lookBlend = Math.min(landscape ? 0.18 : 0.36, lookBlend + 0.08);
-  const maxYLimit = landscape ? 0.69 : 0.975;
-  let lookY = landscape ? car.y + 1.02 : car.y + 1.15;
+  let lookBlend = landscape ? 0.08 : portrait ? 0.52 : 0.46;
+  if (tight) lookBlend = Math.min(landscape ? 0.18 : 0.4, lookBlend + 0.06);
+  const maxYLimit = landscape ? 0.69 : 0.8;
+  let lookY = landscape ? car.y + 1.02 : car.y + 0.72;
+  const desktopMaxY = landscape ? 0.69 : 0.76;
+  const desktopMinY = landscape ? 0.23 : 0.5;
 
   const apply = () => {
     camera.up.set(0, 1, 0);
@@ -205,12 +207,18 @@ export function placeChaseCamera(input: ChaseCameraInput): CarScreenBox {
       back *= 0.97;
     } else if (box.widthFrac > 0.25) {
       back *= 1.04;
-    } else if (box.minY < 0.28) {
-      lookBlend = Math.min(0.58, lookBlend + 0.03);
-    } else if ((box.minX + box.maxX) * 0.5 < 0.46) {
-      side -= 0.08;
-    } else if ((box.minX + box.maxX) * 0.5 > 0.54) {
-      side += 0.08;
+    } else if (box.minY < desktopMinY) {
+      lookY += 0.04;
+      lookBlend = Math.min(0.62, lookBlend + 0.02);
+    } else if (box.maxY > desktopMaxY) {
+      lookY -= 0.045;
+      height += 0.04;
+    } else if (box.maxY < 0.68) {
+      lookY += 0.03;
+    } else if ((box.minX + box.maxX) * 0.5 < 0.4) {
+      side -= 0.06;
+    } else if ((box.minX + box.maxX) * 0.5 > 0.5) {
+      side += 0.06;
     } else {
       break;
     }

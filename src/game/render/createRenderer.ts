@@ -3,9 +3,9 @@ import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js"
 import type { BiomeId, SimState, VisualPose, WorldView } from "@/contracts/sim";
 import { BIOMES } from "@/game/definitions";
 import { placeChaseCamera, roadChaseFollow, type CarScreenBox } from "@/game/render/chaseCamera";
-import { createCoastScene } from "@/game/render/coastScene";
+import { coastalFallStations, createCoastScene } from "@/game/render/coastScene";
 import { createDriveLook, roadMapsFor } from "@/game/render/driveLook";
-import { ensureUv2, makeCliffMaps } from "@/game/render/proceduralMaps";
+import { ensureUv2, fbm, makeCliffMaps } from "@/game/render/proceduralMaps";
 import { cloneModel, loadGameAssets, type GameAssets } from "@/game/render/loadGameAssets";
 import { hazardDrawSize, trafficFitScale } from "@/game/render/hazardPose";
 import {
@@ -30,14 +30,14 @@ function finishGeometry(geometry: THREE.BufferGeometry) {
   return geometry;
 }
 
-function vertexAt(positions: number[], index: number): [number, number, number] {
-  return [positions[index * 3]!, positions[index * 3 + 1]!, positions[index * 3 + 2]!];
-}
-
-function vertexDistance(positions: number[], a: number, b: number) {
-  const pa = vertexAt(positions, a);
-  const pb = vertexAt(positions, b);
-  return Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
+function meshDistance(positions: number[], a: number, b: number) {
+  const ax = positions[a * 3]!;
+  const ay = positions[a * 3 + 1]!;
+  const az = positions[a * 3 + 2]!;
+  const bx = positions[b * 3]!;
+  const by = positions[b * 3 + 1]!;
+  const bz = positions[b * 3 + 2]!;
+  return Math.hypot(ax - bx, ay - by, az - bz);
 }
 
 export const SUN_AZIMUTH_DEG = 52;
@@ -142,6 +142,26 @@ function ribbonGeometry(
     }
     row += 1;
   }
+  uvs.length = 0;
+  const ribbonStride = innerMm === 0 ? 2 : 4;
+  let ribbonTravel = 0;
+  for (let i = 0; i < row; i += 1) {
+    if (i > 0) {
+      const prev = (i - 1) * ribbonStride;
+      const cur = i * ribbonStride;
+      ribbonTravel +=
+        (meshDistance(positions, prev, cur) + meshDistance(positions, prev + ribbonStride - 1, cur + ribbonStride - 1)) * 0.5;
+    }
+    const v = ribbonTravel / 6;
+    const base = i * ribbonStride;
+    if (innerMm === 0) {
+      const across = Math.max(0.2, meshDistance(positions, base, base + 1) / 6);
+      uvs.push(0, v, across, v);
+    } else {
+      const across = Math.max(0.2, meshDistance(positions, base, base + 3) / 6);
+      uvs.push(0, v, across * 0.35, v, across * 0.65, v, across, v);
+    }
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
@@ -186,6 +206,16 @@ function stripGeometry(
     positions.push(a.x, a.y + yLift, a.z, b.x, b.y + yLift, b.z);
     uvs.push(0, v, across, v);
     row += 1;
+  }
+  uvs.length = 0;
+  let stripTravel = 0;
+  for (let i = 0; i < row; i += 1) {
+    if (i > 0) {
+      stripTravel += (meshDistance(positions, (i - 1) * 2, i * 2) + meshDistance(positions, (i - 1) * 2 + 1, i * 2 + 1)) * 0.5;
+    }
+    const v = stripTravel / 6;
+    const across = Math.max(0.2, meshDistance(positions, i * 2, i * 2 + 1) / 6);
+    uvs.push(0, v, across, v);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -243,8 +273,9 @@ function cliffGeometry(world: WorldView, sMm: number, phone: boolean): THREE.Buf
   const stations = roadStations(world, start, end, step, phone ? 700 : 450);
   const wallOut = WALL_OUT_MM;
   const wallYs = WALL_Y_M;
-  const dropOut = [40, 220, 700, 1_600, 3_400, 6_400, 11_000, 18_000, 28_000, 40_000];
-  const dropYs = [-0.08, -2.4, -6.8, -12.2, -17.4, -21.6, -24.6, -26.6, -27.8, -28.6];
+  const dropOut = [60, 280, 620, 1_050, 1_700, 2_600, 3_800, 5_400, 7_600, 11_000];
+  const dropYs = [-0.12, -1.6, -4.8, -8.8, -13.2, -17.4, -21.2, -24.2, -26.4, -28.4];
+  const falls = coastalFallStations(sMm, phone);
   const stride = wallOut.length + 1 + dropOut.length;
   let row = 0;
   const pushVert = (x: number, y: number, z: number, u: number, v: number, shade: number) => {
@@ -283,38 +314,71 @@ function cliffGeometry(world: WorldView, sMm: number, phone: boolean): THREE.Buf
       sample.halfWidthMm + 60 + dropOut[dropOut.length - 1]!,
       "drop",
     );
+    const buttress = (fbm(s * 0.00011, 1.7, 3) - 0.42) * (phone ? 700 : 1_350);
+    const gully = falls.reduce((best, fallS) => Math.min(best, Math.abs(s - fallS)), 18_000);
+    const gullyCut = Math.max(0, 1 - gully / 7_500) * (phone ? 900 : 1_600);
+    const ledge = Math.sin(s * 0.00021) * 0.5 + 0.5;
     for (let i = 0; i < wallOut.length; i += 1) {
       const edge = i === 0;
-      const facet = edge ? 0 : (hashNoise(Math.floor(s / 6_000), i * 1.7) - 0.5) * (phone ? 0.16 : 0.28);
-      const lat = meshLateralMm(
-        world,
-        s,
-        frame.wallSide * (corridor + (wallOut[i]! + facet * 120) * wallScale),
-        "cliff",
-      );
+      const heightT = i / Math.max(1, wallOut.length - 1);
+      const facet = edge ? 0 : (hashNoise(Math.floor(s / 4_200), i * 1.7) - 0.5) * (phone ? 0.22 : 0.42);
+      const shelf = !edge && (i === 3 || i === 6) ? 420 + ledge * 280 : 0;
+      const overhang = heightT > 0.72 ? 380 + ledge * 220 : 0;
+      const out =
+        (wallOut[i]! + facet * 160 + buttress * (0.35 + heightT) + shelf + overhang - gullyCut * (0.4 + heightT)) *
+        wallScale;
+      const lat = meshLateralMm(world, s, frame.wallSide * (corridor + out), "cliff");
       const point = roadPoint(world, s, lat);
-      const y = point.y + wallYs[i]! + facet * 0.35;
-      const shade = 0.9 + hashNoise(s * 0.002, i) * 0.08;
+      const crestLift = i === wallOut.length - 1 ? (fbm(s * 0.00019, 4.2, 3) - 0.5) * 2.4 : 0;
+      const y = point.y + wallYs[i]! + facet * 0.45 + crestLift;
+      const strata = 0.78 + Math.sin(wallYs[i]! * 0.85 + s * 0.0004) * 0.08;
+      const shade = strata + hashNoise(s * 0.002, i) * 0.06 - (gullyCut > 400 ? 0.08 : 0);
       pushVert(point.x, y, point.z, u, wallV[i]! / 6, shade);
     }
-    const backLat = meshLateralMm(world, s, frame.wallSide * (corridor + 9_800 * wallScale), "cliff");
+    const topJitter = (fbm(s * 0.00019, 4.2, 3) - 0.5) * 2.4;
+    const backLat = meshLateralMm(world, s, frame.wallSide * (corridor + (9_800 + buttress * 0.4) * wallScale), "cliff");
     const back = roadPoint(world, s, backLat);
-    pushVert(back.x, back.y + 16.4, back.z, u, (wallV[wallV.length - 1]! + 1.2) / 6, 0.86);
+    pushVert(back.x, back.y + 16.4 + topJitter, back.z, u, (wallV[wallV.length - 1]! + 1.2) / 6, 0.9);
     for (let i = 0; i < dropOut.length; i += 1) {
       const edge = i === 0;
-      const facet = edge ? 0 : (hashNoise(Math.floor(s / 5_000), i * 2.1) - 0.5) * (phone ? 0.12 : 0.22);
+      const facet = edge ? 0 : (hashNoise(Math.floor(s / 3_600), i * 2.1) - 0.5) * (phone ? 0.2 : 0.38);
+      const rib = (fbm(s * 0.00016, i * 0.7, 3) - 0.5) * (phone ? 180 : 340);
       const lat = meshLateralMm(
         world,
         s,
-        frame.seaSide * (sample.halfWidthMm + 40 + (dropOut[i]! + facet * 80) * dropScale),
+        frame.seaSide * (sample.halfWidthMm + 40 + (dropOut[i]! + facet * 120 + rib) * dropScale),
         "drop",
       );
       const point = roadPoint(world, s, lat);
-      const y = point.y + dropYs[i]! + facet * 0.08;
-      const shade = 0.78 + hashNoise(s * 0.0015, i + 9) * 0.1;
+      const y = point.y + dropYs[i]! + facet * 0.22;
+      const shade = 0.74 + hashNoise(s * 0.0015, i + 9) * 0.12;
       pushVert(point.x, y, point.z, u, dropV[i]! / 6, shade);
     }
     row += 1;
+  }
+  uvs.length = 0;
+  const wallCount = wallOut.length + 1;
+  const uAlong = Array.from({ length: stride }, () => 0);
+  for (let r = 0; r < row; r += 1) {
+    if (r > 0) {
+      for (let k = 0; k < stride; k += 1) {
+        uAlong[k] = (uAlong[k] ?? 0) + meshDistance(positions, (r - 1) * stride + k, r * stride + k);
+      }
+    }
+    let wallTravel = 0;
+    for (let k = 0; k < wallCount; k += 1) {
+      if (k > 0) {
+        wallTravel += meshDistance(positions, r * stride + k - 1, r * stride + k);
+      }
+      uvs.push((uAlong[k] ?? 0) / 6, wallTravel / 6);
+    }
+    let dropTravel = 0;
+    for (let k = 0; k < dropOut.length; k += 1) {
+      if (k > 0) {
+        dropTravel += meshDistance(positions, r * stride + wallCount + k - 1, r * stride + wallCount + k);
+      }
+      uvs.push((uAlong[wallCount + k] ?? 0) / 6, dropTravel / 6);
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -610,6 +674,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const shoulder = new THREE.Mesh(new THREE.BufferGeometry(), shoulderMat);
   const centre = new THREE.Mesh(new THREE.BufferGeometry(), lineMat);
   const cliffMaps = makeCliffMaps(quality.phone ? 128 : 512);
+  const cliffAniso = renderer.capabilities.getMaxAnisotropy();
+  cliffMaps.map.anisotropy = cliffAniso;
+  cliffMaps.normalMap.anisotropy = cliffAniso;
+  cliffMaps.roughnessMap.anisotropy = cliffAniso;
+  cliffMaps.aoMap.anisotropy = cliffAniso;
   const cliffMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: cliffMaps.map,
@@ -627,7 +696,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   cliffMat.normalMap = lookFx.level >= 2 ? cliffMaps.normalMap : null;
   cliffMat.roughnessMap = lookFx.level >= 3 ? cliffMaps.roughnessMap : null;
   cliffMat.aoMap = lookFx.level >= 4 ? cliffMaps.aoMap : null;
-  cliffMat.normalScale = new THREE.Vector2(0.78, 0.78);
+  cliffMat.normalScale = new THREE.Vector2(1.15, 1.15);
   cliffMat.aoMapIntensity = 0.85;
   const cliff = new THREE.Mesh(new THREE.BufferGeometry(), cliffMat);
   cliff.visible = true;
@@ -686,6 +755,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const rocksPool = makePool(scene, assets.rocks, 16, true);
   const peakPool = makePool(scene, assets.peak, 8, false);
   const liveProps = new Map<string, LiveProp>();
+  const drawnPropKeys = new Set<string>();
   let propsReady = false;
   let lastRoadKey = "";
   let steerVisual = 0;
@@ -881,7 +951,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         roadMat.normalMap = roadMaps.normalMap;
         shoulderMat.normalMap = lookFx.shoulder.normalMap;
         cliffMat.normalMap = cliffMaps.normalMap;
-        cliffMat.normalScale.set(0.78, 0.78);
+        cliffMat.normalScale.set(1.15, 1.15);
       }
       if (lookFx.level >= 3) {
         cliffMat.roughnessMap = cliffMaps.roughnessMap;
@@ -946,6 +1016,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         return projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 1.2 && Math.abs(projected.y) < 1.2;
       };
       const rankedProps = [...liveProps.values()].sort((a, b) => {
+        const aKeep = drawnPropKeys.has(a.key) && propInView(a) ? 0 : 1;
+        const bKeep = drawnPropKeys.has(b.key) && propInView(b) ? 0 : 1;
+        if (aKeep !== bKeep) {
+          return aKeep - bKeep;
+        }
         const aView = propInView(a) ? 0 : 1;
         const bView = propInView(b) ? 0 : 1;
         if (aView !== bView) {
@@ -953,9 +1028,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         }
         return Math.abs(a.sMm - pose.sMm) - Math.abs(b.sMm - pose.sMm);
       });
+      const nextDrawn = new Set<string>();
       for (const prop of rankedProps) {
         const point = roadPoint(world, prop.sMm, prop.lateralMm);
         if (prop.kind === "pine" && pines + snowPines < quality.pineBudget) {
+          nextDrawn.add(prop.key);
           if (point.biome === "alpine") {
             pineSnowPool.set(
               snowPines,
@@ -974,17 +1051,24 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
               writeInstance(point.x, point.y, point.z, prop.lateralMm * 0.01, boulderScale * prop.scale * 0.92),
             );
             boulders += 1;
+            nextDrawn.add(prop.key);
           } else if (moss < 16) {
             rocksPool.set(
               moss,
               writeInstance(point.x, point.y, point.z, prop.lateralMm * 0.01, rocksScale * prop.scale * 0.95),
             );
             moss += 1;
+            nextDrawn.add(prop.key);
           }
         } else if (prop.kind === "post" && postCount < posts.instanceMatrix.count) {
           posts.setMatrixAt(postCount, writeInstance(point.x, point.y + 0.58, point.z, 0, 1));
           postCount += 1;
+          nextDrawn.add(prop.key);
         }
+      }
+      drawnPropKeys.clear();
+      for (const key of nextDrawn) {
+        drawnPropKeys.add(key);
       }
       posts.count = postCount;
       posts.instanceMatrix.needsUpdate = true;

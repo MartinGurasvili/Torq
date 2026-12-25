@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { SimModule } from "@/contracts/sim";
 import { INTRO_HANDOVER_TICK } from "@/game/definitions";
 import type { DriveHud, DriveLoopHandle } from "@/game/host/runDriveLoop";
@@ -196,31 +196,7 @@ export function GameHost() {
     };
   }, []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-        if (event.key === "p" || event.key === "P" || event.key === "Escape") {
-          if (playing && ready && !result) {
-            setPaused((value) => !value);
-          }
-        }
-        if ((event.key === "f" || event.key === "F") && playing && ready && !result && session.current) {
-          void finish(session.current.id, hud.distanceMm);
-        }
-    };
-    const onHide = () => {
-      if (document.hidden && playing && ready && !result) {
-        setPaused(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    document.addEventListener("visibilitychange", onHide);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.removeEventListener("visibilitychange", onHide);
-    };
-  }, [playing, ready, result, hud.distanceMm]);
-
-  function offerFreshRun() {
+  const offerFreshRun = useCallback(() => {
     loop.current = null;
     session.current = null;
     finishing.current = false;
@@ -231,9 +207,9 @@ export function GameHost() {
     setPaused(false);
     setResult(null);
     setStatus("This run used an older drive simulation. Start a fresh run.");
-  }
+  }, []);
 
-  async function finish(runId: string, distanceMm: number) {
+  const finish = useCallback(async (runId: string, distanceMm: number) => {
     if (finishing.current) {
       return;
     }
@@ -297,7 +273,31 @@ export function GameHost() {
     } finally {
       finishing.current = false;
     }
-  }
+  }, [offerFreshRun]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+        if (event.key === "p" || event.key === "P" || event.key === "Escape") {
+          if (playing && ready && !result) {
+            setPaused((value) => !value);
+          }
+        }
+        if ((event.key === "f" || event.key === "F") && playing && ready && !result && session.current) {
+          void finish(session.current.id, hud.distanceMm);
+        }
+    };
+    const onHide = () => {
+      if (document.hidden && playing && ready && !result) {
+        setPaused(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, [playing, ready, result, hud.distanceMm, finish]);
 
   async function start() {
     if (starting.current || finishing.current) {

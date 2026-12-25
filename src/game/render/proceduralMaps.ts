@@ -287,8 +287,9 @@ export function makeRoadMaps(kind: "tarmac" | "gravel" | "mud" | "ice" | "should
       const grain = fbm(u * 40, v * 40, 3, 40, 40);
       const track = Math.min(Math.abs(u - 0.32), Math.abs(u - 0.68));
       const wear = Math.exp(-track * track * 80);
-        const tone = 104 + h * 10 + grain * 8 - wear * 6;
-      return [tone, tone * 0.97, tone * 0.92];
+        const patch = fbm(u * 5, v * 3, 3, 5, 3);
+        const tone = 118 + h * 12 + grain * 10 - wear * 8 - patch * 10;
+      return [tone, tone * 1.01, tone * 1.03];
     },
     14,
     5,
@@ -368,13 +369,12 @@ export function makeCliffMaps(size: number): SurfaceMaps {
     size,
     (u, v) => {
       const strata = Math.sin(v * Math.PI * 8 + fbm(u * 2, v * 2, 3, 2, 2) * 1.4);
-      const band = 0.5 + strata * 0.16;
+      const band = 0.5 + strata * 0.22;
       const h = fbm(u * 8, v * 8, 5, 8, 8);
       const crack = fbm(u * 16, v * 16, 3, 16, 16);
-      const r = 108 + band * 36 + h * 34;
-      const g = 84 + band * 18 + crack * 20;
-      const b = 64 + band * 12 + h * 16;
-      return [r, g, b];
+      const pale = 198 + h * 28 + crack * 10;
+      const dark = 1 - (1 - band) * 0.28;
+      return [pale * dark, (pale - 10) * dark, (pale - 28) * dark];
     },
     12,
     6,

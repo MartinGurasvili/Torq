@@ -112,7 +112,7 @@ function waterMaterial(phone: boolean) {
 }
 
 function makeFallGeometry() {
-  const width = 5.0;
+  const width = 6.4;
   const rows = 28;
   const cols = 8;
   const y0 = 0.12;
@@ -214,10 +214,10 @@ function fallMaterial() {
         float core = smoothstep(0.08, 0.28, vUv.x) * smoothstep(0.92, 0.72, vUv.x);
         float foam = smoothstep(0.28, 0.0, vUv.y);
         float nearFade = smoothstep(7.0, 15.0, length(cameraPosition - vWorld));
-        vec3 deep = vec3(0.28, 0.58, 0.7);
-        vec3 crest = vec3(0.86, 0.94, 0.97);
-        vec3 color = mix(deep, crest, streak * 0.48 + foam * 0.36);
-        float alpha = edge * spray * (0.7 + core * 0.18 + streak * 0.1 + foam * 0.14) * nearFade;
+        vec3 deep = vec3(0.16, 0.46, 0.62);
+        vec3 crest = vec3(0.9, 0.96, 0.98);
+        vec3 color = mix(deep, crest, streak * 0.62 + foam * 0.42);
+        float alpha = edge * spray * (0.86 + core * 0.12 + streak * 0.1 + foam * 0.14) * nearFade;
         gl_FragColor = vec4(color, alpha);
         ${OUTPUT_CHUNKS}
         #include <fog_fragment>
@@ -226,11 +226,31 @@ function fallMaterial() {
   });
 }
 
+function fallHash(s: number) {
+  const n = Math.sin(s * 0.000173 + 2.17) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+export function coastalFallStations(sMm: number, phone: boolean): number[] {
+  const spacing = 18_000;
+  const start = Math.floor((sMm - 36_000) / spacing) * spacing;
+  const picked: number[] = [];
+  for (let s = start; s <= sMm + (phone ? 280_000 : 360_000); s += spacing) {
+    const h = fallHash(s);
+    if (h < 0.58) {
+      continue;
+    }
+    picked.push(s + Math.floor(h * 7_000));
+  }
+  const ahead = picked.filter((s) => s >= sMm - 24_000).sort((a, b) => a - b);
+  return ahead.slice(0, phone ? 1 : 2);
+}
+
 export function coastQuality(phone: boolean): CoastQuality {
   return {
     phone,
-    waterfallCount: phone ? 2 : 3,
-    houseCount: phone ? 3 : 6,
+    waterfallCount: phone ? 1 : 2,
+    houseCount: phone ? 4 : 8,
     stackCount: phone ? 2 : 6,
     headlandCount: phone ? 2 : 5,
   };
@@ -260,13 +280,14 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
 
   const reflectTarget = phone
     ? null
-    : new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, samples: 0 });
+    : new THREE.WebGLRenderTarget(512, 512, { type: THREE.UnsignedByteType, samples: 0 });
   if (reflectTarget) {
     reflectTarget.texture.minFilter = THREE.LinearFilter;
     reflectTarget.texture.magFilter = THREE.LinearFilter;
     reflectTarget.texture.generateMipmaps = false;
     reflectTarget.texture.wrapS = THREE.ClampToEdgeWrapping;
     reflectTarget.texture.wrapT = THREE.ClampToEdgeWrapping;
+    reflectTarget.texture.colorSpace = THREE.NoColorSpace;
   }
   const reflectFallback = new THREE.DataTexture(new Uint8Array([48, 96, 112, 255]), 1, 1);
   reflectFallback.needsUpdate = true;
@@ -293,6 +314,12 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
   cliffMaps.map.repeat.set(2.6, 1.8);
   cliffMaps.normalMap.repeat.set(2.6, 1.8);
   cliffMaps.roughnessMap.repeat.set(2.6, 1.8);
+  if (renderer) {
+    const aniso = renderer.capabilities.getMaxAnisotropy();
+    cliffMaps.map.anisotropy = aniso;
+    cliffMaps.normalMap.anisotropy = aniso;
+    cliffMaps.roughnessMap.anisotropy = aniso;
+  }
   const stackMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: cliffMaps.map,
@@ -302,7 +329,26 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
     metalness: 0.03,
   });
   stackMat.normalScale = new THREE.Vector2(0.95, 0.95);
-  const stackGeos = [0, 1, 2].map((i) => finishRockGeometry(new THREE.DodecahedronGeometry(5.6 + i * 1.1, 1)));
+  const stackGeos = [0, 1, 2].map((i) => {
+    const geo = new THREE.DodecahedronGeometry(5.6 + i * 1.1, 1);
+    const pos = geo.getAttribute("position");
+    const vertex = new THREE.Vector3();
+    for (let v = 0; v < pos.count; v += 1) {
+      vertex.fromBufferAttribute(pos, v);
+      const n = fbm(vertex.x * 0.18 + i * 2.4, vertex.z * 0.18, 4);
+      const ridge = fbm(vertex.y * 0.22 + i, vertex.x * 0.14, 3);
+      vertex.multiplyScalar(0.78 + n * 0.28 + ridge * 0.16);
+      vertex.x += (ridge - 0.5) * 1.4;
+      vertex.z += (n - 0.5) * 1.2;
+      if (vertex.y < 0) {
+        vertex.y *= 0.72;
+      } else {
+        vertex.y *= 1.18;
+      }
+      pos.setXYZ(v, vertex.x, vertex.y, vertex.z);
+    }
+    return finishRockGeometry(geo);
+  });
   const liveStacks = new Map<number, THREE.Mesh>();
 
   const headMat = new THREE.MeshStandardMaterial({
@@ -498,8 +544,8 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
         const frame = roadPoint(world, s, 0);
         const point = roadPoint(world, s, frame.seaSide * (frame.halfWidthM * 1000 + 96_000 + (index % 3) * 12_000));
         stack.position.set(point.x, here.y - 23.6, point.z);
-        stack.scale.set(0.78, 1.42 + (index % 3) * 0.16, 0.7);
-        stack.visible = Math.hypot(point.x - here.x, point.z - here.z) > 70;
+        stack.scale.set(0.92, 1.28 + (index % 3) * 0.12, 0.86);
+        stack.visible = true;
       }
       for (const [s, stack] of liveStacks) {
         if (s >= 0 && !wantedStacks.has(s) && s < sMm - 72_000) {
@@ -522,7 +568,7 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
         head.position.set(point.x, here.y - 28.6, point.z);
         head.scale.set(1.95, 1.22, 1.55);
         head.rotation.y = index * 0.4;
-        head.visible = Math.hypot(point.x - here.x, point.z - here.z) > 150;
+        head.visible = true;
       }
       for (const [s, head] of liveHeads) {
         if (s >= 0 && !wantedHeads.has(s) && s < sMm - 90_000) {
@@ -553,25 +599,42 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
         water.updateMatrixWorld(true);
         const waterPos = new THREE.Vector3().setFromMatrixPosition(water.matrixWorld);
         const camPos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-        const normal = new THREE.Vector3(0, 1, 0);
+        const rotationMatrix = new THREE.Matrix4().extractRotation(water.matrixWorld);
+        const normal = new THREE.Vector3(0, 0, 1).applyMatrix4(rotationMatrix);
         const view = waterPos.clone().sub(camPos);
         if (view.dot(normal) <= 0) {
-          const reflectionCamera = new THREE.PerspectiveCamera();
-          reflectionCamera.far = (camera as THREE.PerspectiveCamera).far ?? 1400;
+          const reflectionCamera = camera.clone() as THREE.PerspectiveCamera;
           view.reflect(normal).negate().add(waterPos);
           const lookAtPosition = new THREE.Vector3(0, 0, -1)
             .applyMatrix4(new THREE.Matrix4().extractRotation(camera.matrixWorld))
             .add(camPos);
           const target = lookAtPosition.sub(waterPos).reflect(normal).negate().add(waterPos);
           reflectionCamera.position.copy(view);
-          reflectionCamera.up.set(0, 1, 0).reflect(normal);
+          reflectionCamera.up.set(0, 1, 0).applyMatrix4(rotationMatrix).reflect(normal);
           reflectionCamera.lookAt(target);
-          reflectionCamera.updateMatrixWorld();
+          reflectionCamera.far = (camera as THREE.PerspectiveCamera).far ?? 1400;
+          reflectionCamera.updateMatrixWorld(true);
           reflectionCamera.projectionMatrix.copy(camera.projectionMatrix);
+          reflectionCamera.projectionMatrix.elements[8] *= -1;
+          reflectionCamera.projectionMatrix.elements[12] *= -1;
           const textureMatrix = waterMat.uniforms.textureMatrix!.value as THREE.Matrix4;
           textureMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
           textureMatrix.multiply(reflectionCamera.projectionMatrix);
           textureMatrix.multiply(reflectionCamera.matrixWorldInverse);
+          const reflectorPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, waterPos);
+          reflectorPlane.applyMatrix4(reflectionCamera.matrixWorldInverse);
+          const clipPlane = new THREE.Vector4(reflectorPlane.normal.x, reflectorPlane.normal.y, reflectorPlane.normal.z, reflectorPlane.constant);
+          const projectionMatrix = reflectionCamera.projectionMatrix;
+          const q = new THREE.Vector4();
+          q.x = (Math.sign(clipPlane.x) + projectionMatrix.elements[8]!) / projectionMatrix.elements[0]!;
+          q.y = (Math.sign(clipPlane.y) + projectionMatrix.elements[9]!) / projectionMatrix.elements[5]!;
+          q.z = -1;
+          q.w = (1 + projectionMatrix.elements[10]!) / projectionMatrix.elements[14]!;
+          clipPlane.multiplyScalar(2 / clipPlane.dot(q));
+          projectionMatrix.elements[2] = clipPlane.x;
+          projectionMatrix.elements[6] = clipPlane.y;
+          projectionMatrix.elements[10] = clipPlane.z + 1 - 0.003;
+          projectionMatrix.elements[14] = clipPlane.w;
           water.visible = false;
           const currentTarget = activeRenderer.getRenderTarget();
           const shadowAuto = activeRenderer.shadowMap.autoUpdate;

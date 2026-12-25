@@ -12,8 +12,8 @@ describe("determinism", () => {
   });
 
   it("changes outcome when the seed changes", () => {
-    const a = createWorld(1, SIM_VERSION).sampleRoad(64_000);
-    const b = createWorld(2, SIM_VERSION).sampleRoad(64_000);
+    const a = createWorld(1, SIM_VERSION).sampleRoad(160_000);
+    const b = createWorld(2, SIM_VERSION).sampleRoad(160_000);
     expect(a.xMm !== b.xMm || a.zMm !== b.zMm || a.tangentMilliDeg !== b.tangentMilliDeg).toBe(true);
   });
 
