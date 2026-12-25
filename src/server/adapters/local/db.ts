@@ -6,12 +6,17 @@ let db: DatabaseSync | null = null;
 let openedPath: string | null = null;
 let txDepth = 0;
 
+function configuredPath(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
 export function localDataDir(): string {
-  return process.env.TORQ_DATA_DIR ?? join(process.cwd(), "data");
+  return configuredPath("TORQ_DATA_DIR") ?? join(process.cwd(), "data");
 }
 
 export function localSqlitePath(): string {
-  return process.env.TORQ_SQLITE_PATH ?? join(localDataDir(), "torq.sqlite");
+  return configuredPath("TORQ_SQLITE_PATH") ?? join(localDataDir(), "torq.sqlite");
 }
 
 const SCHEMA = `

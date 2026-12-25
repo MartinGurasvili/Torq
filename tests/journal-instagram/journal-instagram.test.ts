@@ -16,6 +16,7 @@ import {
   getJournalInstagramAdminStatus,
   getJournalInstagramPublic,
   ingestJournalInstagramMedia,
+  permitJournalInstagramDisplay,
   refreshJournalInstagramMedia,
 } from "@/server/services/journal-instagram";
 import { listJournalInstagramPosts } from "@/server/services/journal-instagram/store";
@@ -86,6 +87,12 @@ describe("journal Instagram media", () => {
       readImage: async () => TEST_JPEG,
     });
     expect(result.stored).toEqual(["media_own_1"]);
+    expect(getJournalInstagramPublic().status).toBe("unavailable");
+
+    permitJournalInstagramDisplay({
+      actorId: "editor",
+      allOwn: true,
+    });
 
     const projection = getJournalInstagramPublic();
     expect(projection.status).toBe("ready");
@@ -120,6 +127,7 @@ describe("journal Instagram media", () => {
       items: [ownImagePayload()],
       readImage: async () => TEST_JPEG,
     });
+    permitJournalInstagramDisplay({ actorId: "editor", allOwn: true });
     expect(getJournalInstagramPublic().status).toBe("ready");
 
     connectLocalJournalInstagram({
@@ -173,7 +181,19 @@ describe("journal Instagram media", () => {
       readImage: async () => TEST_JPEG,
     });
     expect(result.stored).toEqual(["media_own_1"]);
-    expect(result.withheld).toEqual(["media_other_1", "media_video_1"]);
+    expect(result.withheld).toEqual([
+      "media_own_1",
+      "media_other_1",
+      "media_video_1",
+    ]);
+
+    permitJournalInstagramDisplay({ actorId: "editor", postId: "media_own_1" });
+    expect(() =>
+      permitJournalInstagramDisplay({
+        actorId: "editor",
+        postId: "media_other_1",
+      }),
+    ).toThrow(/cannot be approved/i);
 
     const projection = getJournalInstagramPublic();
     expect(projection.images.map((item) => item.id)).toEqual(["media_own_1"]);
@@ -233,5 +253,71 @@ describe("journal Instagram media", () => {
     };
     expect(refreshBody.error.message).toContain("INSTAGRAM_ACCESS_TOKEN");
     expect(refreshBody.error.message).toContain("INSTAGRAM_USER_ID");
+  });
+
+  it("lets staff approve one post or all own posts for Journal display", async () => {
+    connectLocalJournalInstagram({
+      account: "torq.gt",
+      userId: "17841400000000000",
+      publishPermitted: false,
+      tokenExpiresAt: "2026-12-31T00:00:00.000Z",
+    });
+    await ingestJournalInstagramMedia({
+      items: [
+        ownImagePayload(),
+        ownImagePayload({
+          id: "media_own_2",
+          permalink: "https://www.instagram.com/p/OwnPost2/",
+          caption: "Second own post",
+        }),
+      ],
+      readImage: async () => TEST_JPEG,
+    });
+    expect(getJournalInstagramPublic().images).toEqual([]);
+
+    const denied = await postAdminAction(
+      new Request("http://localhost/api/v1/admin/journal-instagram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "permit-display", allOwn: true }),
+      }),
+    );
+    expect(denied.status).toBe(401);
+
+    const editor = await cookieFor("editor@local.torq");
+    const one = await runWithCookieReader(
+      { get: (name) => (name === STAFF_COOKIE ? editor : undefined) },
+      () =>
+        postAdminAction(
+          new Request("http://localhost/api/v1/admin/journal-instagram", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "permit-display",
+              postId: "media_own_1",
+            }),
+          }),
+        ),
+    );
+    expect(one.status).toBe(200);
+    expect(getJournalInstagramPublic().images.map((item) => item.id)).toEqual([
+      "media_own_1",
+    ]);
+
+    const all = await runWithCookieReader(
+      { get: (name) => (name === STAFF_COOKIE ? editor : undefined) },
+      () =>
+        postAdminAction(
+          new Request("http://localhost/api/v1/admin/journal-instagram", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "permit-display", allOwn: true }),
+          }),
+        ),
+    );
+    expect(all.status).toBe(200);
+    expect(getJournalInstagramPublic().images.map((item) => item.id).sort()).toEqual(
+      ["media_own_1", "media_own_2"],
+    );
   });
 });

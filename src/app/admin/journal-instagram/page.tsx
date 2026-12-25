@@ -52,7 +52,7 @@ export default async function AdminJournalInstagramPage() {
             Missing credentials: {status.missingCredentials.join(", ")}.
           </p>
         ) : null}
-        <JournalInstagramActions />
+        <JournalInstagramActions posts={status.posts} />
       </div>
     </div>
   );

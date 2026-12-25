@@ -59,13 +59,19 @@ export function fixturesAllowed(): boolean {
   return true;
 }
 
+function configuredPath(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
 export function dataDir(): string {
-  return process.env.TORQ_DATA_DIR ?? join(process.cwd(), "data");
+  return configuredPath("TORQ_DATA_DIR") ?? join(process.cwd(), "data");
 }
 
 export function journalInstagramSqlitePath(): string {
-  if (process.env.TORQ_JOURNAL_INSTAGRAM_SQLITE_PATH) {
-    return process.env.TORQ_JOURNAL_INSTAGRAM_SQLITE_PATH;
+  const configured = configuredPath("TORQ_JOURNAL_INSTAGRAM_SQLITE_PATH");
+  if (configured) {
+    return configured;
   }
   if (appMode() === "test") {
     return ":memory:";

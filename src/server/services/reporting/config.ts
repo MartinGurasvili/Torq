@@ -17,10 +17,8 @@ export const COMBINED_NOTE =
 export const WEBSITE_NOTE =
   "Website page views stay separate from platform content views and are not added to them.";
 
+/** Reporting live-connector names only. Journal media uses INSTAGRAM_ACCESS_TOKEN separately. */
 const LIVE_CREDENTIAL_NAMES = [
-  "INSTAGRAM_ACCESS_TOKEN",
-  "INSTAGRAM_APP_SECRET",
-  "INSTAGRAM_CLIENT_SECRET",
   "THREADS_ACCESS_TOKEN",
   "THREADS_APP_SECRET",
   "TIKTOK_ACCESS_TOKEN",
@@ -58,13 +56,19 @@ export function fixturesAllowed(): boolean {
   return true;
 }
 
+function configuredPath(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
 export function dataDir(): string {
-  return process.env.TORQ_DATA_DIR ?? join(process.cwd(), "data");
+  return configuredPath("TORQ_DATA_DIR") ?? join(process.cwd(), "data");
 }
 
 export function reportingSqlitePath(): string {
-  if (process.env.TORQ_REPORTING_SQLITE_PATH) {
-    return process.env.TORQ_REPORTING_SQLITE_PATH;
+  const configured = configuredPath("TORQ_REPORTING_SQLITE_PATH");
+  if (configured) {
+    return configured;
   }
   if (appMode() === "test") {
     return ":memory:";

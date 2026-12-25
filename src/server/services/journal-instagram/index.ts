@@ -16,7 +16,11 @@ export {
   disconnectJournalInstagram,
   getJournalInstagramAdminStatus,
   ingestJournalInstagramMedia,
+  permitJournalInstagramDisplay,
   refreshJournalInstagramMedia,
 } from "./sync";
-export type { JournalInstagramAdminStatus } from "./sync";
+export type {
+  JournalInstagramAdminPost,
+  JournalInstagramAdminStatus,
+} from "./sync";
 export { journalInstagramCredentialNamesMissing } from "./config";

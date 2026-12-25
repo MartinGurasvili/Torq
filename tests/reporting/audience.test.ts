@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { GET as getAudienceRoute } from "@/app/api/v1/audience/route";
-import { validateInstagramInsights } from "@/server/connectors/instagram";
+import {
+  fetchInstagramInsights,
+  validateInstagramInsights,
+} from "@/server/connectors/instagram";
 import { validateThreadsInsights } from "@/server/connectors/threads";
 import { validateTikTokPayload } from "@/server/connectors/tiktok";
 import { validateYouTubePayload } from "@/server/connectors/youtube";
@@ -11,8 +14,10 @@ import {
   getAudience,
   ingestCounterEstimate,
   ingestLocalPayload,
+  previewImport,
   recordCounterSample,
   recordPost,
+  refreshConnection,
   resetReportingDbForTests,
 } from "@/server/services/reporting";
 import { insertWindow, updateConnection } from "@/server/services/reporting/store";
@@ -157,10 +162,54 @@ describe("provider validation", () => {
   });
 
   it("refuses live credentials", () => {
-    process.env.INSTAGRAM_ACCESS_TOKEN = "secret-token";
+    process.env.THREADS_ACCESS_TOKEN = "reporting-token";
     expect(() =>
       validateInstagramInsights({ metric: "views", total_value: 1 }),
     ).toThrow(/Live reporting credentials/);
+    delete process.env.THREADS_ACCESS_TOKEN;
+  });
+
+  it("does not treat a Meta app secret as a live reporting credential", () => {
+    process.env.INSTAGRAM_APP_SECRET = "app-secret-only";
+    expect(() =>
+      validateInstagramInsights({ metric: "views", total_value: 1 }),
+    ).not.toThrow();
+    delete process.env.INSTAGRAM_APP_SECRET;
+  });
+
+  it("keeps local reporting usable when the Journal Instagram token is set", async () => {
+    process.env.INSTAGRAM_ACCESS_TOKEN = "journal-media-token";
+    process.env.INSTAGRAM_USER_ID = "17841400000000000";
+    expect(validateInstagramInsights({ metric: "views", total_value: 1 })).toEqual({
+      metric: "views",
+      value: 1,
+      unavailable: false,
+    });
+    expect(() =>
+      previewImport(
+        JSON.stringify({
+          rows: [
+            {
+              platform: "instagram",
+              account: "local",
+              metric: "content_views",
+              start: "2026-11-25",
+              end: "2026-12-24",
+              zone: "Europe/London",
+              value: 4,
+              unit: "count",
+              definition: "Instagram content views",
+            },
+          ],
+        }),
+      ),
+    ).not.toThrow();
+    expect(refreshConnection("instagram").platform).toBe("instagram");
+    await expect(fetchInstagramInsights()).rejects.toThrow(
+      /Live Instagram reads are closed/,
+    );
+    delete process.env.INSTAGRAM_ACCESS_TOKEN;
+    delete process.env.INSTAGRAM_USER_ID;
   });
 });
 

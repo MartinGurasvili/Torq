@@ -81,9 +81,6 @@ export function journalInstagramPubliclyReady(): boolean {
   if (connection.authFailed) {
     return false;
   }
-  if (!connection.publishPermitted) {
-    return false;
-  }
   if (tokenExpired(connection.tokenExpiresAt ?? journalInstagramTokenExpiresAt())) {
     return false;
   }

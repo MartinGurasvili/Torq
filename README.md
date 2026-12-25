@@ -37,7 +37,7 @@ Open <http://localhost:3000>. No environment file is needed. The database is cre
 
 All are optional for local use. Put the ones you need in `.env.local`, which Git ignores.
 
-**Do not leave path variables blank.** `.env.example` lists names with empty values. If you copy it, delete every line you don't fill in. A blank `TORQ_DATA_DIR` or `TORQ_SQLITE_PATH` is not treated as unset: shop data goes to a temporary database, other data files land in the repo root, and creating the staff accounts fails.
+`.env.example` lists names with empty values. A blank `TORQ_DATA_DIR` or `TORQ_SQLITE_PATH` counts as unset, so the defaults apply.
 
 | Name | Purpose |
 |---|---|
@@ -51,7 +51,7 @@ All are optional for local use. Put the ones you need in `.env.local`, which Git
 | `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID` | Required to fetch Instagram media. |
 | `INSTAGRAM_TOKEN_EXPIRES_AT` | Token expiry date. Images are hidden after it. |
 | `INSTAGRAM_APP_ID` | Reserved. Nothing uses it yet. |
-| `INSTAGRAM_APP_SECRET`, `INSTAGRAM_CLIENT_SECRET` | Not used to connect. Audience reporting checks only whether they are set. |
+| `INSTAGRAM_APP_SECRET`, `INSTAGRAM_CLIENT_SECRET` | Reserved. Nothing uses them yet. |
 | `TORQ_JOURNAL_INSTAGRAM_SQLITE_PATH` | Instagram database file. Default `data/journal-instagram.sqlite`. |
 | `DATABASE_URL` | Reserved. Nothing uses it yet. |
 
@@ -126,15 +126,14 @@ More detail is in [docs/drive.md](docs/drive.md).
 
 ## Connecting Instagram
 
-The home page and journal can show the account's own Instagram images. **This can't be completed from the app yet.** The server can fetch media, but public display needs a permission flag that no admin screen or API sets. Until that exists, fetched posts are withheld and the section reads "Instagram images are unavailable until the TORQ account is connected."
-
-What works today:
+The home page and journal can show the account's own Instagram images. Fetched posts stay hidden until staff approve them.
 
 1. Set `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID` in `.env.local`, and `INSTAGRAM_TOKEN_EXPIRES_AT` if you know it. There is no login or token-refresh flow, so you must get the token from Meta yourself.
 2. Restart the server and sign in to `/admin` as an editor or owner.
-3. Open `/admin/journal-instagram` and choose Refresh. Disconnect hides all stored posts.
+3. Open `/admin/journal-instagram` and choose Refresh.
+4. Approve posts one at a time, or choose Approve all own posts. Disconnect hides all stored posts.
 
-Setting an Instagram token or secret also makes audience reporting refuse imports and connection refreshes, because reporting blocks all live credentials in this prototype.
+These settings don't affect audience reporting, which stays closed to live Instagram data.
 
 ## Assets and licences
 
@@ -167,7 +166,7 @@ File-by-file sources for the game are in [docs/game-assets.md](docs/game-assets.
 
 - The coastal drive visuals are still in progress.
 - The drive has no sound.
-- Instagram display needs the permission control described above.
+- Driving doesn't reliably earn rewards yet. The server usually rejects drive data sent after the opening countdown, so that distance isn't counted. The route book does earn rewards.
 - Pass crew, the sage Field tee, and the archive and journal images are placeholders.
 - There is no production deployment. Data is stored in local SQLite files.
 

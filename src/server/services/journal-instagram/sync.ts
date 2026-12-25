@@ -18,11 +18,24 @@ import { JournalInstagramError } from "./errors";
 import { tokenExpired } from "./public";
 import {
   getJournalInstagramConnection,
+  getJournalInstagramPost,
   hideAllJournalInstagramPosts,
+  listJournalInstagramPosts,
   updateJournalInstagramConnection,
   upsertJournalInstagramPost,
   type JournalInstagramConnection,
+  type JournalInstagramPost,
 } from "./store";
+
+export type JournalInstagramAdminPost = {
+  id: string;
+  caption: string | null;
+  timestamp: string;
+  permalink: string;
+  displayPermitted: boolean;
+  withheldReason: string | null;
+  canApprove: boolean;
+};
 
 export type JournalInstagramAdminStatus = {
   connected: boolean;
@@ -34,12 +47,22 @@ export type JournalInstagramAdminStatus = {
   publishPermitted: boolean;
   missingCredentials: string[];
   tokenExpired: boolean;
+  posts: JournalInstagramAdminPost[];
 };
 
 export function getJournalInstagramAdminStatus(): JournalInstagramAdminStatus {
   const connection = getJournalInstagramConnection();
   const expiresAt =
     connection.tokenExpiresAt ?? journalInstagramTokenExpiresAt();
+  const posts = listJournalInstagramPosts().map((post) => ({
+    id: post.id,
+    caption: post.caption,
+    timestamp: post.timestamp,
+    permalink: post.permalink,
+    displayPermitted: post.displayPermitted,
+    withheldReason: post.withheldReason,
+    canApprove: canApprovePost(post, connection),
+  }));
   return {
     connected: connection.state === "local" && !connection.authFailed,
     state: connection.state,
@@ -47,9 +70,10 @@ export function getJournalInstagramAdminStatus(): JournalInstagramAdminStatus {
     lastSync: connection.lastSuccess,
     lastAttempt: connection.lastAttempt,
     authFailed: connection.authFailed,
-    publishPermitted: connection.publishPermitted,
+    publishPermitted: posts.some((post) => post.displayPermitted),
     missingCredentials: journalInstagramCredentialNamesMissing(),
     tokenExpired: tokenExpired(expiresAt),
+    posts,
   };
 }
 
@@ -118,27 +142,10 @@ export async function ingestJournalInstagramMedia(input: {
       }
       continue;
     }
-    if (!connection.publishPermitted) {
-      withheld.push(decision.item.id);
-      upsertJournalInstagramPost({
-        id: decision.item.id,
-        mediaType: decision.item.mediaType,
-        ownerId: decision.item.ownerId ?? connection.userId ?? "unknown",
-        username: decision.item.username ?? connection.account ?? "unknown",
-        caption: decision.item.caption,
-        timestamp: decision.item.timestamp,
-        permalink: decision.item.permalink,
-        displayPermitted: false,
-        withheldReason: "public display is not permitted",
-        derivativeName: null,
-        mime: null,
-        sha256: null,
-        byteSize: null,
-      });
-      continue;
-    }
+    const existing = getJournalInstagramPost(decision.item.id);
     const bytes = await input.readImage(decision.item.mediaUrl ?? "");
     const derivative = storeJournalInstagramDerivative(decision.item.id, bytes);
+    const displayPermitted = Boolean(existing?.displayPermitted);
     upsertJournalInstagramPost({
       id: decision.item.id,
       mediaType: decision.item.mediaType,
@@ -147,14 +154,17 @@ export async function ingestJournalInstagramMedia(input: {
       caption: decision.item.caption,
       timestamp: decision.item.timestamp,
       permalink: decision.item.permalink,
-      displayPermitted: true,
-      withheldReason: null,
+      displayPermitted,
+      withheldReason: displayPermitted ? null : "public display is not permitted",
       derivativeName: derivative.name,
       mime: derivative.mime,
       sha256: derivative.sha256,
       byteSize: derivative.byteSize,
     });
     stored.push(decision.item.id);
+    if (!displayPermitted) {
+      withheld.push(decision.item.id);
+    }
   }
   updateJournalInstagramConnection({
     lastSuccess: journalNow().toISOString(),
@@ -244,6 +254,52 @@ export async function refreshJournalInstagramMedia(
   }
 }
 
+export function permitJournalInstagramDisplay(input: {
+  actorId: string;
+  postId?: string;
+  allOwn?: boolean;
+}): JournalInstagramAdminStatus {
+  const connection = requireLocalConnection();
+  if (connection.authFailed || tokenExpired(connection.tokenExpiresAt ?? journalInstagramTokenExpiresAt())) {
+    throw new JournalInstagramError(
+      "UNAVAILABLE",
+      "Instagram access token is expired.",
+    );
+  }
+  const posts = listJournalInstagramPosts();
+  const targets = input.allOwn
+    ? posts.filter((post) => canApprovePost(post, connection))
+    : posts.filter((post) => post.id === input.postId);
+  if (!input.allOwn && (!input.postId || targets.length === 0)) {
+    throw new JournalInstagramError("NOT_FOUND", "Instagram post not found.");
+  }
+  if (!input.allOwn && targets[0] && !canApprovePost(targets[0], connection)) {
+    throw new JournalInstagramError(
+      "FORBIDDEN",
+      "That Instagram post cannot be approved for Journal display.",
+    );
+  }
+  for (const post of targets) {
+    upsertJournalInstagramPost({
+      ...post,
+      displayPermitted: true,
+      withheldReason: null,
+    });
+  }
+  const approved = listJournalInstagramPosts().some((post) => post.displayPermitted);
+  updateJournalInstagramConnection({ publishPermitted: approved });
+  writeJournalInstagramAudit({
+    id: randomId("aud"),
+    actorId: input.actorId,
+    action: input.allOwn
+      ? "journal.instagram.permit.all"
+      : "journal.instagram.permit.post",
+    target: input.allOwn ? "instagram" : (input.postId ?? "instagram"),
+    outcome: "ok",
+  });
+  return getJournalInstagramAdminStatus();
+}
+
 export function disconnectJournalInstagram(actorId: string): JournalInstagramConnection {
   hideAllJournalInstagramPosts("connection revoked");
   const next = updateJournalInstagramConnection({
@@ -263,6 +319,22 @@ export function disconnectJournalInstagram(actorId: string): JournalInstagramCon
     outcome: "ok",
   });
   return next;
+}
+
+function canApprovePost(
+  post: JournalInstagramPost,
+  connection: JournalInstagramConnection,
+): boolean {
+  if (connection.state !== "local" || !connection.userId) {
+    return false;
+  }
+  if (post.ownerId !== connection.userId) {
+    return false;
+  }
+  if (post.mediaType !== "IMAGE" && post.mediaType !== "CAROUSEL_ALBUM") {
+    return false;
+  }
+  return Boolean(post.derivativeName && post.mime);
 }
 
 function requireLocalConnection(): JournalInstagramConnection {

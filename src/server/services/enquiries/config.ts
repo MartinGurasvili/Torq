@@ -29,7 +29,8 @@ export function fixturesAllowed(): boolean {
 }
 
 export function dataDir(): string {
-  return process.env.TORQ_DATA_DIR ?? join(process.cwd(), "data");
+  const configured = process.env.TORQ_DATA_DIR?.trim();
+  return configured ? configured : join(process.cwd(), "data");
 }
 
 export function enquiriesSqlitePath(): string {
