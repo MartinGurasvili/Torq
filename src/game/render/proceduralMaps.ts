@@ -213,6 +213,14 @@ export function makeTerrainMaps(size: number): SurfaceMaps {
   );
 }
 
+// A wandering joint and a shorter fork. Both ends meet at the tile seam.
+export function fracture(u: number, v: number) {
+  const path = 0.24 + fbm(3, v * 6, 5, 6, 6) * 0.31;
+  const joint = Math.abs(u - path);
+  const fork = v > 0.35 && v < 0.63 ? Math.abs(u - path - (v - 0.35) * 0.56) : 1;
+  return Math.max(0, 1 - Math.min(joint, fork * 1.45) / 0.005);
+}
+
 export function makeRoadMaps(kind: "tarmac" | "gravel" | "mud" | "ice" | "shoulder", size: number): SurfaceMaps {
   if (kind === "gravel") {
     return packSurface(
@@ -287,8 +295,9 @@ export function makeRoadMaps(kind: "tarmac" | "gravel" | "mud" | "ice" | "should
       const grain = fbm(u * 40, v * 40, 3, 40, 40);
       const track = Math.min(Math.abs(u - 0.32), Math.abs(u - 0.68));
       const wear = Math.exp(-track * track * 80);
-        const patch = fbm(u * 5, v * 3, 3, 5, 3);
-        const tone = 118 + h * 12 + grain * 10 - wear * 8 - patch * 10;
+      const patch = fbm(u * 5, v * 3, 3, 5, 3);
+      const grit = hash2(Math.floor(u * size), Math.floor(v * size)) - 0.5;
+      const tone = 118 + h * 12 + grain * 10 - wear * 8 - patch * 10 + grit * 34 - fracture(u, v) * 72;
       return [tone, tone * 1.01, tone * 1.03];
     },
     14,
@@ -368,13 +377,12 @@ export function makeCliffMaps(size: number): SurfaceMaps {
   return packSurface(
     size,
     (u, v) => {
-      const strata = Math.sin(v * Math.PI * 8 + fbm(u * 2, v * 2, 3, 2, 2) * 1.4);
-      const band = 0.5 + strata * 0.22;
-      const h = fbm(u * 8, v * 8, 5, 8, 8);
-      const crack = fbm(u * 16, v * 16, 3, 16, 16);
-      const pale = 198 + h * 28 + crack * 10;
-      const dark = 1 - (1 - band) * 0.28;
-      return [pale * dark, (pale - 10) * dark, (pale - 28) * dark];
+      const warp = fbm(u * 4, v * 4, 4, 4, 4);
+      const stone = fbm(u * 12 + warp, v * 7 - warp, 5, 12, 7);
+      const vein = Math.abs(stone - 0.48);
+      const grit = fbm(u * 64, v * 64, 3, 64, 64);
+      const tone = 74 + stone * 99 + grit * 49 - 52 * Math.exp(-vein * 38);
+      return [tone + warp * 12, tone, tone - 8];
     },
     12,
     6,

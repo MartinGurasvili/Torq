@@ -1,14 +1,16 @@
 import type { ReplayChunk, SimInput, SimModule, SimState, WorldView } from "@/contracts/sim";
 import { captureDriveInput } from "@/game/host/captureDrive";
 import { quantizeInput, type ControlState } from "@/game/input/controls";
-import { createRenderer } from "@/game/render/createRenderer";
+import type { RendererHandle } from "@/game/render/createRenderer";
 import { INTRO_HANDOVER_TICK } from "@/game/definitions";
-import { escapeSideLabel } from "@/game/host/hazardWarning";
+import { escapeSideLabel, imminentHazard } from "@/game/host/hazardWarning";
+import { routeTrace } from "../render/routeDetail";
 import { introCountdown } from "@/game/host/introCountdown";
 import { introDriveInput } from "@/game/sim/intro";
 import { nextThresholdMm, percentForDistanceMm } from "@/server/rewards/campaign";
 
 export type DriveHud = {
+  route: string;
   speed: number;
   distanceMm: number;
   percent: number;
@@ -44,8 +46,12 @@ const BIOME_CAPTURE_MM: Record<string, number> = {
 
 export async function runDriveLoop(args: {
   canvas: HTMLCanvasElement;
+  renderer: RendererHandle;
+  routeFor: (seed: number, version: string, startMm: number) => { world: WorldView; start: SimState };
+  onReady: () => void;
+  onImpact: () => void;
   sim: SimModule;
-  run: { id: string; seed: number; simVersion: string };
+  run: { id: string; seed: number; simVersion: string; startMm: number };
   controls: { current: ControlState };
   paused: { current: boolean };
   playerControl: { current: boolean };
@@ -53,14 +59,14 @@ export async function runDriveLoop(args: {
   onCrash: (distanceMm: number) => void;
   onStaleSim?: () => void;
 }): Promise<DriveLoopHandle> {
-  const renderer = await createRenderer(args.canvas);
+  const renderer = args.renderer;
   const params = new URLSearchParams(window.location.search);
   const shotMode = params.get("shot") === "1";
   const seedParam = Number(params.get("seed"));
   const fromMm = Number(params.get("from") ?? "0");
   const seed = shotMode && Number.isFinite(seedParam) ? seedParam >>> 0 : args.run.seed;
-  const world: WorldView = args.sim.createWorld(seed, args.run.simVersion);
-  let prev: SimState = args.sim.createInitialState({ seed, simVersion: args.run.simVersion });
+  const { world, start } = args.routeFor(seed, args.run.simVersion, shotMode ? 0 : args.run.startMm);
+  let prev = start;
   let next = prev;
   let acc = 0;
   let last = performance.now();
@@ -68,13 +74,20 @@ export async function runDriveLoop(args: {
   let chunkStart = 0;
   let changes: ReplayChunk["changes"] = [{ tick: 0, steer: 0, brake: 0 }];
   let lastInput: SimInput = { steer: 0, brake: 0 };
+  function recordInput(tick: number, input: SimInput) {
+    if (input.steer === lastInput.steer && input.brake === lastInput.brake) return;
+    // At a chunk boundary the new sample replaces the carried input.
+    if (changes.at(-1)?.tick === tick) changes.pop();
+    changes.push({ tick, ...input });
+    lastInput = input;
+  }
   let pauses: ReplayChunk["pauses"] = [];
   let pauseStart: number | null = null;
   let frame = 0;
   let stopped = false;
   let flushing: Promise<void> = Promise.resolve();
 
-  const captureBiome = params.get("capture");
+  const captureBiome = shotMode ? params.get("capture") : null;
   const captureTarget = captureBiome ? BIOME_CAPTURE_MM[captureBiome] : undefined;
   const captureDrive = Boolean(captureBiome);
   const handoverTick = args.sim.INTRO_HANDOVER_TICK ?? INTRO_HANDOVER_TICK;
@@ -165,10 +178,7 @@ export async function runDriveLoop(args: {
     let stalled = 0;
     while (next.vehicle.sMm < captureTarget && !next.vehicle.crashed && next.tick < 60 * 60 * 12) {
       const input = captureDriveInput(next, world);
-      if (input.steer !== lastInput.steer || input.brake !== lastInput.brake) {
-        changes.push({ tick: next.tick, ...input });
-        lastInput = input;
-      }
+      recordInput(next.tick, input);
       prev = next;
       next = args.sim.step(next, input, world);
       stalled = next.vehicle.speedMmPerTick === 0 ? stalled + 1 : 0;
@@ -182,44 +192,48 @@ export async function runDriveLoop(args: {
   }
 
   const warningFor = (state: SimState) => {
-    const avalanche = state.hazards.find((hazard) => hazard.kind === "avalanche" && (hazard.warning || hazard.active));
-    if (avalanche?.active) {
-      return `Avalanche on the pass — hold the ${escapeSideLabel(avalanche.escapeLateralMm)} shoulder`;
+    const hazard = imminentHazard(state);
+    if (hazard) {
+      const side = escapeSideLabel(hazard.escapeLateralMm);
+      switch (hazard.kind) {
+        case "avalanche": return `${hazard.active ? "Avalanche" : "Avalanche warning"} — use the ${side} shoulder`;
+        case "tree": return `Fallen tree ahead — steer ${side}`;
+        case "rockfall": return `Rockfall ahead — steer ${side}`;
+        case "truck": return `Slower truck ahead — steer ${side}`;
+        case "oncoming": return `Oncoming traffic — steer ${side}`;
+      }
     }
-    if (avalanche) {
-      return `Avalanche warning — move to the ${escapeSideLabel(avalanche.escapeLateralMm)} shoulder`;
-    }
-    const rockfall = state.hazards.find((hazard) => hazard.kind === "rockfall" && (hazard.warning || hazard.active));
-    if (rockfall) {
-      return `Rockfall ahead — steer ${escapeSideLabel(rockfall.escapeLateralMm)}`;
-    }
-    const tree = state.hazards.find((hazard) => hazard.kind === "tree" && (hazard.warning || hazard.active));
-    if (tree) {
-      return `Fallen tree ahead — steer ${escapeSideLabel(tree.escapeLateralMm)}`;
-    }
-    const sample = world.sampleRoad(state.vehicle.sMm);
-    if (Math.abs(state.vehicle.lateralMm) > sample.halfWidthMm) {
+    if (Math.abs(state.vehicle.lateralMm) > world.sampleRoad(state.vehicle.sMm).halfWidthMm) {
       return "Shoulder — the car is slowing, steer back onto the pass";
-    }
-    const traffic = state.hazards.find((hazard) => (hazard.kind === "truck" || hazard.kind === "oncoming") && hazard.warning);
-    if (traffic) {
-      const side = escapeSideLabel(traffic.escapeLateralMm);
-      return traffic.kind === "truck" ? `Slower truck ahead — steer ${side}` : `Oncoming traffic — steer ${side}`;
     }
     return null;
   };
 
+  let traceAt = -Infinity;
+  let route = "";
+  let impactAt: number | undefined;
   const tick = (now: number) => {
     if (stopped) {
       return;
     }
+    if (impactAt !== undefined) {
+      const seconds = Math.min(0.85, (now - impactAt) / 1000);
+      renderer.render(next, args.sim.interpolate(next, next, 1), world, { steer: lastInput.steer }, { crashSeconds: seconds });
+      if (seconds < 0.85) frame = requestAnimationFrame(tick);
+      else args.onCrash(args.sim.creditedDistanceMm(next));
+      return;
+    }
     // Catch up after slow frames so a hitch does not put the pass into slow motion.
     // Cap leftover time so a long stall cannot spiral into hundreds of steps.
-    const dt = Math.min(2000, now - last);
+    const dt = Math.min(next.tick < handoverTick ? 150 : 2000, Math.max(0, now - last));
     last = now;
     acc += dt;
     let steps = 0;
     while (acc >= 1000 / 60 && steps < 120) {
+      if (!args.playerControl.current && (skipIntro || next.tick >= handoverTick)) {
+        args.playerControl.current = true;
+        args.onReady();
+      }
       steps += 1;
       if (args.paused.current) {
         if (pauseStart === null) {
@@ -242,10 +256,7 @@ export async function runDriveLoop(args: {
             : args.playerControl.current
               ? quantizeInput(args.controls.current)
               : introInput(next);
-        if (input.steer !== lastInput.steer || input.brake !== lastInput.brake) {
-          changes.push({ tick: next.tick, ...input });
-          lastInput = input;
-        }
+        recordInput(next.tick, input);
         prev = next;
         next = args.sim.step(next, input, world);
       }
@@ -253,6 +264,7 @@ export async function runDriveLoop(args: {
       if (next.tick - chunkStart >= 60) {
         void sendChunk(next.tick);
       }
+      if (next.vehicle.crashed) break;
     }
     if (steps === 120) {
       acc = 0;
@@ -263,7 +275,12 @@ export async function runDriveLoop(args: {
     window.__torqDriveTick = next.tick;
     const distanceMm = args.sim.creditedDistanceMm(next);
     const targetSpeed = (next.vehicle.speedMmPerTick * 60 * 3600) / 1_000_000;
+    if (next.vehicle.sMm >= traceAt + 2000) {
+      traceAt = next.vehicle.sMm;
+      route = routeTrace(world, traceAt);
+    }
     args.onHud({
+      route,
       speed: Math.round(targetSpeed),
       distanceMm,
       percent: percentForDistanceMm(distanceMm),
@@ -273,10 +290,9 @@ export async function runDriveLoop(args: {
       intro: skipIntro ? null : introCountdown(next.tick, handoverTick),
     });
     if (next.vehicle.crashed) {
-      stopped = true;
-      cancelAnimationFrame(frame);
-      args.onCrash(distanceMm);
-      return;
+      args.playerControl.current = false;
+      impactAt = now;
+      args.onImpact();
     }
     frame = requestAnimationFrame(tick);
   };
@@ -288,7 +304,6 @@ export async function runDriveLoop(args: {
       cancelAnimationFrame(frame);
       await sendChunk(next.tick);
       await flushing;
-      renderer.dispose();
       window.removeEventListener("resize", resize);
       window.visualViewport?.removeEventListener("resize", resize);
       observer?.disconnect();

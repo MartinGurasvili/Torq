@@ -1,5 +1,5 @@
 import type { ReplayChunk, SimState, WorldView } from "@/contracts/sim";
-import { PATH_BUILD, SIM_VERSION } from "@/game/definitions";
+import { CAPE_SEED, ROLL_IN_LIMIT_MM, PATH_BUILD, SIM_VERSION } from "@/game/definitions";
 import { getLocalDb, withLocalTransaction } from "@/server/adapters/local/db";
 import { addHoursIso, nowIso, randomId, randomToken, sha256Hex } from "@/server/ids";
 import {
@@ -124,6 +124,8 @@ function storedPathBuild(run: RunRow): string | null {
 }
 
 export async function startRun(args: {
+  restartOf?: string;
+  startMm?: number;
   subjectId: string;
   mode: RunMode;
 }): Promise<
@@ -132,6 +134,7 @@ export async function startRun(args: {
       run: {
         id: string;
         seed: number;
+        startMm: number;
         simVersion: string;
         campaignVersion: string;
         mode: RunMode;
@@ -142,12 +145,24 @@ export async function startRun(args: {
     }
   | { ok: false; code: "RATE_LIMITED" | "SIM_UNAVAILABLE" | "CONFLICT" }
 > {
+  const startMm = args.startMm ?? 0;
+  if (!Number.isInteger(startMm) || startMm < 0 || startMm > ROLL_IN_LIMIT_MM ||
+      (startMm && (args.mode !== "drive" || args.restartOf))) {
+    return { ok: false, code: "CONFLICT" };
+  }
   if (countRecent(args.subjectId, "start") >= START_LIMIT) {
     return { ok: false, code: "RATE_LIMITED" };
   }
   const sim = await loadSimModule();
   if (args.mode !== "route-book" && !sim) {
     return { ok: false, code: "SIM_UNAVAILABLE" };
+  }
+  // Never accept a client-selected seed, and validate before abandoning any live run.
+  const previous = args.restartOf ? getRun(args.restartOf) : null;
+  if (args.restartOf && (!previous || previous.subject_id !== args.subjectId ||
+      previous.mode !== "drive" || args.mode !== "drive" || previous.state !== "finished" ||
+      previous.sim_version !== SIM_VERSION || storedPathBuild(previous) !== PATH_BUILD)) {
+    return { ok: false, code: "CONFLICT" };
   }
   const active = getLocalDb()
     .prepare(`SELECT id FROM runs WHERE subject_id = ? AND state IN ('active', 'paused')`)
@@ -158,14 +173,14 @@ export async function startRun(args: {
       .run(nowIso(), active.id);
   }
 
-  const seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
+  const seed = previous?.seed ?? (args.mode === "drive" ? CAPE_SEED : Math.floor(Math.random() * 0xffffffff) >>> 0);
   const nonce = randomToken(16);
   const simVersion = sim?.SIM_VERSION ?? "route-book-1";
   const id = randomId("run");
   const lease = new Date(Date.now() + LEASE_MS).toISOString();
   let simStateJson: string | null = null;
   if (sim && args.mode !== "route-book") {
-    const state = sim.createInitialState({ seed, simVersion });
+    const state = sim.createInitialState({ seed, simVersion, startMm });
     simStateJson = JSON.stringify(state);
   }
   getLocalDb()
@@ -195,6 +210,7 @@ export async function startRun(args: {
     run: {
       id,
       seed,
+      startMm,
       simVersion,
       campaignVersion: CAMPAIGN_VERSION,
       mode: args.mode,

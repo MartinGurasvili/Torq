@@ -1,9 +1,10 @@
 "use client";
 
+import { Speedometer } from "./Speedometer";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { SimModule } from "@/contracts/sim";
-import { INTRO_HANDOVER_TICK } from "@/game/definitions";
+import type { createDriveStage } from "./driveStage";
 import type { DriveHud, DriveLoopHandle } from "@/game/host/runDriveLoop";
 import { bindKeyboard, emptyControls, type ControlState } from "@/game/input/controls";
 import { formatKm } from "@/lib/money";
@@ -14,6 +15,7 @@ type RunSession = {
   id: string;
   seed: number;
   simVersion: string;
+  startMm: number;
 };
 
 const BEST_KEY = "torq_best_mm";
@@ -69,7 +71,10 @@ function releasePointer(event: PointerEvent<HTMLButtonElement>) {
 
 export function GameHost() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [status, setStatus] = useState("Poster ready.");
+  const stage = useRef<Awaited<ReturnType<typeof createDriveStage>> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [status, setStatus] = useState("Surveying the route");
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(false);
   const [booting, setBooting] = useState(false);
@@ -77,6 +82,7 @@ export function GameHost() {
   const [paused, setPaused] = useState(false);
   const [bestMm, setBestMm] = useState(() => (typeof window === "undefined" ? 0 : readBestMm()));
   const [hud, setHud] = useState<DriveHud>({
+    route: "",
     speed: 0,
     distanceMm: 0,
     percent: 0,
@@ -93,12 +99,44 @@ export function GameHost() {
     right: new Set<number>(),
     brake: new Set<number>(),
   });
+  const [confettiEjected, setConfettiEjected] = useState(false);
+  const [confettiEjecting, setConfettiEjecting] = useState(false);
   const session = useRef<RunSession | null>(null);
   const pausedRef = useRef(false);
   const playerControl = useRef(false);
   const loop = useRef<DriveLoopHandle | null>(null);
   const starting = useRef(false);
   const finishing = useRef(false);
+
+  useEffect(() => {
+    let disposed = false;
+    const canvas = canvasRef.current;
+    async function prepare() {
+      try {
+        if (!canvas || (!("gpu" in navigator) && !webglAvailable())) throw new Error("Graphics unavailable");
+        const [sim, module] = await Promise.all([loadSim(), import("./driveStage")]);
+        if (disposed || !sim) {
+          if (!disposed) throw new Error("Simulation unavailable");
+          return;
+        }
+        setStatus("Preparing the TORQ-90");
+        const mounted = await module.createDriveStage(canvas, sim);
+        if (disposed) return mounted.dispose();
+        stage.current = mounted;
+        setLoaded(true);
+      } catch {
+        if (!disposed) setFallback("The 3D pass could not load. Retry or use the route book.");
+      }
+    }
+    void prepare();
+    return () => {
+      disposed = true;
+      void loop.current?.stop();
+      loop.current = null;
+      stage.current?.dispose();
+      stage.current = null;
+    };
+  }, [attempt]);
 
   function mergeControls() {
     if (pausedRef.current) {
@@ -163,6 +201,7 @@ export function GameHost() {
     return bindKeyboard(
       window,
       (next) => {
+        if (!playerControl.current) return;
         keys.current = next;
         mergeControls();
       },
@@ -197,8 +236,10 @@ export function GameHost() {
   }, []);
 
   const offerFreshRun = useCallback(() => {
+    void loop.current?.stop();
     loop.current = null;
     session.current = null;
+    setFallback("The route has changed. Start a fresh drive.");
     finishing.current = false;
     starting.current = false;
     setBooting(false);
@@ -303,13 +344,20 @@ export function GameHost() {
     if (starting.current || finishing.current) {
       return;
     }
+    const mounted = stage.current;
+    if (!mounted) {
+      setFallback(null);
+      setAttempt(n => n + 1);
+      return;
+    }
+    const fromPreview = !result && !session.current;
     starting.current = true;
     setBooting(true);
     if (loop.current) {
       await loop.current.stop();
       loop.current = null;
     }
-    setStatus("Loading the pass…");
+    setStatus("Entering");
     setResult(null);
     setPlaying(false);
     setReady(false);
@@ -318,41 +366,46 @@ export function GameHost() {
     pausedRef.current = false;
     clearAllControls();
     try {
-      if (!webglAvailable()) {
-        setFallback("This browser cannot open the 3D pass. Use the route book or shop.");
-        setStatus("WebGL is unavailable.");
-        return;
-      }
       const sim = await loadSim();
       if (!sim) {
-        setStatus("The drive simulation is not available yet. Use the route book or shop.");
+        setFallback("The drive simulation could not load. Try again or use the route book.");
         return;
       }
+      const transition = fromPreview ? mounted.enter() : null;
       const response = await fetch("/api/v1/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "drive" }),
+        body: JSON.stringify({ mode: "drive", restartOf: result?.runId, startMm: transition?.startMm }),
       });
       const payload = (await response.json()) as { data?: RunSession; error?: { message: string } };
       if (!payload.data) {
-        setStatus(payload.error?.message ?? "The run could not start.");
+        setFallback(payload.error?.message ?? "The run could not start.");
         return;
       }
+      if (stage.current !== mounted) return;
+      const { runDriveLoop } = await import("./runDriveLoop");
+      if (stage.current !== mounted) return;
+      if (transition && !(await transition.finished)) return;
+      if (!canvasRef.current || stage.current !== mounted) return;
       session.current = payload.data;
-      setPaused(false);
-      pausedRef.current = false;
-      setStatus("Loading the pass…");
       setPlaying(true);
       playerControl.current = false;
-      await waitForCanvas(canvasRef);
-      if (!canvasRef.current || !session.current) {
-        setStatus("The pass could not open. Use the route book or shop.");
-        setPlaying(false);
-        return;
-      }
-      const { runDriveLoop } = await import("@/game/host/runDriveLoop");
+      setStatus("3");
       loop.current = await runDriveLoop({
         canvas: canvasRef.current,
+        renderer: mounted.renderer,
+        routeFor: mounted.routeFor,
+        onReady: () => {
+          clearAllControls();
+          setReady(true);
+          setStatus("Drive");
+        },
+        onImpact: () => {
+          setStatus("Impact");
+          setReady(false);
+          clearAllControls();
+          setConfettiEjecting(true);
+        },
         sim,
         run: session.current,
         controls,
@@ -367,21 +420,20 @@ export function GameHost() {
             writeBestMm(next.distanceMm);
             setBestMm(next.distanceMm);
           }
+          if (next.percent > 0 && !confettiEjected) {
+            setConfettiEjected(true);
+          }
         },
         onCrash: (distanceMm) => {
           if (session.current) {
             void finish(session.current.id, distanceMm);
           }
+          setConfettiEjecting(true);
         },
         onStaleSim: () => {
           offerFreshRun();
         },
       });
-      setStatus("3");
-      await waitForHandover(() => playerControl.current);
-      playerControl.current = true;
-      setReady(true);
-      setStatus("Drive");
     } catch {
       if (loop.current) {
         await loop.current.stop().catch(() => undefined);
@@ -398,89 +450,82 @@ export function GameHost() {
   }
 
   const showHud = playing && ready && !result;
-  const showStart = !playing && !result && !booting;
-  const showCount = booting || (playing && !ready && !result);
+  const showStart = !playing && !result && !booting && (loaded || fallback);
+  const showCount = playing && !ready && !result && /^[123]$/.test(status);
 
   return (
     <div className={`expedition-stage${playing || result ? " is-playing" : ""}`}>
-      {playing || result ? (
-        <canvas ref={canvasRef} className="expedition-canvas" />
-      ) : (
-        <figure className="expedition-poster">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/game/bracken-pass.png"
-            alt="Bracken parked expedition 4x4 on the mountain pass."
-            width={1600}
-            height={900}
-          />
-        </figure>
+      <canvas ref={canvasRef} className="expedition-canvas" aria-label="TORQ-90 on Alpine Pass" />
+      {!loaded && !fallback && (
+        <div className="drive-survey torq-mono" role="status">
+          <span>Alpine Pass &nbsp; / &nbsp; 01</span>
+          <svg viewBox="0 0 320 86" aria-hidden="true">
+            <path d="M0 74 31 58 52 61 96 22 115 35 153 6 174 31 191 24 242 63 270 51 320 78" />
+            <path d="M0 80 Q160 73 131 60 T198 43 T178 31" />
+          </svg>
+          <span>{status}…</span>
+        </div>
       )}
       {showHud ? (
-        <div className="expedition-hud torq-mono">
-          <div className="expedition-speedo" aria-label={`Speed ${hud.speed} km/h`}>
-            <svg viewBox="0 0 120 78" aria-hidden="true">
-              <path d="M14 64 A46 46 0 0 1 106 64" />
-              <path
-                className="expedition-speedo-value"
-                d="M14 64 A46 46 0 0 1 106 64"
-                pathLength={100}
-                strokeDasharray={`${Math.min(100, (hud.speed / 90) * 100)} 100`}
-              />
-            </svg>
-            <strong>{hud.speed}</strong>
-            <em>km/h</em>
+        <div className="expedition-hud torq-mono" style={{ top: "8px", left: "8px" }}>
+          {/* Timeline with progress */}
+          <div className="timeline">
+            {hud.intro && <div className="intro-marker" data-intro>{hud.intro}</div>}
+            <div className="timeline-progress" style={{ width: `${Math.min(100, (hud.distanceMm / 1_000_000) * 100)}%` }}>
+              <div className="timeline-fill" style={{ width: `${Math.min(100, (hud.distanceMm / 1_000_000) * 100)}%` }}></div>
+            </div>
+            <div className="timeline-points">
+              {Array.from({ length: 5 }, (_, i) => {
+                const threshold = (i + 1) * 200_000;
+                const passed = hud.distanceMm >= threshold;
+                const earnedDiscount = hud.percent >= ((i + 1) * 5);
+                return (
+                  <div key={i} className={`timeline-dot ${passed ? '' : 'empty'}`} style={{ discount: earnedDiscount ? '#7eff98' : '#d9d9d9' }}>
+                    {passed && <span className="completed" data-discount={earnedDiscount}>%{((i + 1) * 5)}%</span>}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <div className="expedition-stat">
-            <em>Distance</em>
-            <strong>{formatKm(hud.distanceMm)}</strong>
-          </div>
-          <div className="expedition-stat">
-            <em>Best</em>
-            <strong>{formatKm(bestMm)}</strong>
-          </div>
-          <div className="expedition-goal">
-            <em>Tier</em>
-            <strong>{hud.percent}% earned</strong>
-            <span className="expedition-goal-track">
-              <span style={{ width: `${Math.min(100, (hud.percent / 25) * 100)}%` }} />
-            </span>
-          </div>
-          <div className="expedition-goal expedition-goal-next">
-            <em>Next</em>
-            <strong>{hud.nextMm ? `${formatKm(Math.max(0, hud.nextMm - hud.distanceMm))} to go` : "Cap reached"}</strong>
-            <span className="expedition-goal-track">
-              <span
-                style={{
-                  width: `${
-                    hud.nextMm
-                      ? Math.min(100, Math.max(8, (hud.distanceMm / hud.nextMm) * 100))
-                      : 100
-                  }%`,
-                }}
-              />
-            </span>
+          <Speedometer speed={hud.speed} />
+          <div className="hud-stats">
+            <div className="hud-stat">
+              <em>Distance</em>
+              <strong>{formatKm(hud.distanceMm)}</strong>
+            </div>
+            <div className="hud-stat">
+              <em>Best</em>
+              <strong>{formatKm(bestMm)}</strong>
+            </div>
           </div>
           {hud.warning ? <strong className="expedition-warning">{hud.warning}</strong> : null}
+          {showHud && hud.percent > 0 && (
+            <div key={hud.percent} className="pass-reward torq-mono" role="status">
+              <svg width="42" height="30" viewBox="0 0 42 30" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M1 26 12 9l5 7L25 3l16 23H1Zm12 0 5-10m1-3 5 2 3-4 6 4" />
+              </svg>
+              <span>Discount earned<strong>{hud.percent}% off</strong></span>
+              <Confetti />
+            </div>
+          )}
         </div>
       ) : null}
       {showStart ? (
         <div className="expedition-start">
           <p className="torq-kicker">Alpine Pass</p>
-          <p>{fallback ?? "Drive the pass to earn up to 25% off."}</p>
+          <p role={fallback ? "alert" : undefined}>{fallback ?? "Drive the pass to earn up to 25% off."}</p>
+          <button type="button" className="torq-btn torq-btn-solid" onClick={() => void start()}>
+            {fallback ? "Retry drive" : "Drive"}
+          </button>
           {fallback ? (
             <Link className="torq-btn torq-btn-solid" href="/expedition/route-book">
               Earn without driving
             </Link>
-          ) : (
-            <button type="button" className="torq-btn torq-btn-solid" onClick={() => void start()}>
-              Drive
-            </button>
-          )}
+          ) : null}
         </div>
       ) : null}
       {showHud ? (
-        <div className="expedition-controls">
+        <div className="expedition-controls" style={{ display: "none" }}>
           <button
             type="button"
             className="torq-btn torq-btn-control"
@@ -601,11 +646,7 @@ export function GameHost() {
       {paused && showHud ? <p className="expedition-paused">Paused</p> : null}
       {showCount ? (
         <div className="expedition-load" role="status" aria-live="polite">
-          <p className="torq-kicker">Alpine Pass</p>
-          <p className="expedition-count">{status === "3" || status === "2" || status === "1" ? status : "Loading"}</p>
-          <p className="expedition-load-copy">
-            {status === "3" || status === "2" || status === "1" ? "Starting the drive" : "Loading the pass"}
-          </p>
+          <p key={status} className="expedition-count">{status}</p>
         </div>
       ) : null}
       {result ? (
@@ -638,38 +679,9 @@ async function loadSim(): Promise<SimModule | null> {
     const loaded = (await import("@/game/sim")) as Partial<SimModule>;
     if (typeof loaded.step === "function" && typeof loaded.createWorld === "function") {
       return loaded as SimModule;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function waitForHandover(isReady: () => boolean): Promise<void> {
-  return new Promise((resolve) => {
-    const started = performance.now();
-    const check = () => {
-      const tick = window.__torqDriveTick ?? 0;
-      if (tick >= INTRO_HANDOVER_TICK || isReady() || performance.now() - started > 12_000) {
-        resolve();
-        return;
       }
-      requestAnimationFrame(check);
-    };
-    requestAnimationFrame(check);
-  });
-}
-
-function waitForCanvas(canvasRef: { current: HTMLCanvasElement | null }): Promise<void> {
-  return new Promise((resolve) => {
-    const started = performance.now();
-    const check = () => {
-      if (canvasRef.current || performance.now() - started > 2000) {
-        resolve();
-        return;
+      return null;
+      } catch {
+      return null;
       }
-      requestAnimationFrame(check);
-    };
-    requestAnimationFrame(check);
-  });
-}
+      }

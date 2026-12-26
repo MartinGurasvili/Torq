@@ -1,0 +1,5 @@
+Expedition — Amalfi Coast relief (adapted, not a geographic route)
+Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers. Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey. Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration.
+Source: Mapzen / AWS Terrain Tiles, https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/2213/1541.png
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Sample every second column and rows 160 to 0 in steps of -2. Decode metres as max(0, 256 * R + G - 32768). Relief wrapped around the horizon, rescaled and artistically shaded for the fictional road.

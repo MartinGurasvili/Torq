@@ -1,5 +1,6 @@
 import {
   BIOMES,
+  CAPE_SEED,
   CHUNK_LENGTH_MM,
   CONSERVATIVE_ICE_LAT_MM_PER_TICK,
   CONSERVATIVE_LAT_MM_PER_TICK,
@@ -181,7 +182,30 @@ export function proveEscape(args: {
   return ticks > 0 && latSpeed * ticks >= need;
 }
 
+// Keep dedicated passing zones between obstacles. The climb progressively
+// trades these spaces for denser static hazards, without closing the road to cars.
+function passingZone(index: number) {
+  const station = (index + 0.5) * CHUNK_LENGTH_MM;
+  return index % (station < 3_000_000 ? 2 : station < 5_000_000 ? 4 : 6) === 0;
+}
+
+export const PASS_TRAFFIC_LEAD_MM = 185_000;
+
 export function generateTrafficForChunk(seed: number, chunk: GeneratedChunk): TrafficSpec[] {
+  if (seed === CAPE_SEED) {
+    const mid = chunk.samples[64];
+    if (!mid || mid.sMm < OPENING_CLEAR_MM || !passingZone(chunk.index)) return [];
+    // Trigger just after the preceding obstacle. At 30–130 km/h the cars
+    // meet the player inside this gap, even under sustained braking.
+    const { lengthMm, widthMm } = HAZARDS.oncoming;
+    const offsets = mid.sMm < OPENING_TRAFFIC_MM ? [0] : [0, 42_000];
+    return offsets.map((offset, i) => ({
+      id: chunk.index * 16 + i + 1, kind: "oncoming",
+      spawnSMm: mid.sMm - 120_000 + PASS_TRAFFIC_LEAD_MM + offset,
+      lateralMm: mid.halfWidthMm - widthMm / 2 - 550,
+      speedMmPerTick: ONCOMING_SPEED_MM_PER_TICK, lengthMm, widthMm,
+    }));
+  }
   const rng = new Rng(streamSeed(seed, "traffic", chunk.index));
   const specs: TrafficSpec[] = [];
   if (chunk.startSMm < OPENING_TRAFFIC_MM) return specs;
@@ -262,6 +286,21 @@ export function generateHazardsForChunk(
       escapeLateralMm,
     });
   };
+
+  if (seed === CAPE_SEED) {
+    // Reserve a whole approach for each obstacle. Keep the escape proof and
+    // warning floor even at the summit, where traction is lowest.
+    if (passingZone(chunk.index)) return hazards;
+    const side = rng.chance(1, 2) ? 1 : -1;
+    const kind = chunk.index === 5 || (mid.sMm < 5_000_000 && rng.chance(1, 3))
+      ? "tree" : mid.sMm > 3_000_000 && !passingZone(chunk.index - 1) && rng.chance(1, 5) ? "avalanche" : "rockfall";
+    const def = HAZARDS[kind];
+    const offset = kind === "tree" ? 2300 : kind === "rockfall" ? 920 : 600;
+    const edge = kind === "avalanche" ? -mid.wallSide : side;
+    const escape = kind === "avalanche" ? mid.halfWidthMm + 700 : 2180;
+    tryPlace(kind, mid.sMm, edge * offset, def.lengthMm, def.widthMm, -edge * escape);
+    return hazards;
+  }
 
   if (chunk.index >= 2 && rng.chance(1, 2) && mid.sMm >= OPENING_CLEAR_MM) {
     const side = rng.chance(1, 2) ? 1 : -1;

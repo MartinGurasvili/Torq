@@ -1,0 +1,60 @@
+{
+  "local_team_agent": {
+    "subagent_id": "sa-0-d3f5acc0",
+    "state": "running (in resumable_subagents)",
+    "outcome": "running",
+    "owner_pid": 8504,
+    "pinned": true,
+    "stop_cause": null,
+    "delegation_id": "deleg_1f094b6e",
+    "delegation_state": "running",
+    "delivery_state": "pending",
+    "session_id": "20261225_131638_5936db",
+    "turn_lease_acquired": true
+  },
+  "land_rover_defender_agent": {
+    "subagent_id": "sa-0-4ad0e94e",
+    "state": "resumable (in resumable_subagents)",
+    "outcome": "failed",
+    "failure_reason": "overloaded",
+    "resume_mode": "AUTO_AT",
+    "owner_pid": 8504,
+    "pinned": true,
+    "stopped_at": "1798205011.6554356",
+    "next_attempt_at": "1798205311.655231",
+    "delegation_id": null,
+    "delegation_found": false,
+    "session_id": "20261225_131814_902d83"
+  },
+  "kernel_process": {
+    "pid": 8504,
+    "image": "python.exe",
+    "memory_mb": 468.152,
+    "thread_count": 1,
+    "thread_name": "OleMainThreadWndName",
+    "status": "Not Responding",
+    "last_heartbeat": 1798209948.8505259
+  },
+  "other_agents": [
+    {
+      "subagent_id": "sa-0-b7b44a63",
+      "state": "running",
+      "outcome": "running"
+    },
+    {
+      "subagent_id": "sa-0-4b1becb6",
+      "state": "stopped",
+      "outcome": "interrupted"
+    },
+    {
+      "subagent_id": "sa-0-22dccce8",
+      "state": "completed",
+      "outcome": "completed"
+    },
+    {
+      "subagent_id": "sa-0-bb2ebac8",
+      "state": "completed",
+      "outcome": "completed"
+    }
+  ]
+}

@@ -1,11 +1,13 @@
 import {
   BIOMES,
+  CAPE_SEED,
   CHUNK_LENGTH_MM,
   PATH_EASE_MM,
   type BiomeId,
   type SurfaceId,
 } from "@/game/definitions";
 import { cosQ15, mulQ15, sinQ15, wrapMilliDeg } from "./math";
+import { capeStep } from "./capeCourse";
 import { Rng, streamSeed } from "./prng";
 import type { CliffSide } from "./types";
 
@@ -25,6 +27,7 @@ export function biomeAt(sMm: number, seed: number): BiomeId {
   if (sMm < BIOMES.rocky.startSMm) return "pine";
   if (sMm < BIOMES.alpine.startSMm) return "rocky";
   if (sMm < 12_000_000) return "alpine";
+  if (seed === CAPE_SEED) return biomeAt(sMm % 12_000_000, seed);
   const mix = new Rng(streamSeed(seed, "terrain", (sMm / CHUNK_LENGTH_MM) | 0));
   const roll = mix.nextInt(4);
   if (roll === 0) return "highlands";
@@ -124,6 +127,7 @@ function fitBend(
 }
 
 function slopeAt(seed: number, sMm: number): number {
+  if (seed === CAPE_SEED) return capeStep(sMm, 2);
   const rng = new Rng(streamSeed(seed, "terrain", 900_000 + (((sMm / 48_000) | 0) + 3)));
   return rng.nextRange(-14, 16);
 }
@@ -354,11 +358,12 @@ function elemAt(plan: PathPlan, sMm: number): PathElem {
 }
 
 export function startPathPose(seed: number): PathPose {
-  planFor(seed, 0);
+  if (seed !== CAPE_SEED) planFor(seed, 0);
   return startPose(seed);
 }
 
 export function curvatureAt(seed: number, sMm: number): number {
+  if (seed === CAPE_SEED) return capeStep(sMm, 1);
   const s = sMm < 0 ? 0 : sMm;
   const plan = planFor(seed, s);
   const elem = elemAt(plan, s);
@@ -366,6 +371,7 @@ export function curvatureAt(seed: number, sMm: number): number {
 }
 
 export function hairpinAt(seed: number, sMm: number): boolean {
+  if (seed === CAPE_SEED) return false;
   const s = sMm < 0 ? 0 : sMm;
   const plan = planFor(seed, s + 48_000);
   for (const elem of plan.elems) {
@@ -393,6 +399,11 @@ export function tightSightAt(seed: number, sMm: number): boolean {
 }
 
 function surfaceAt(seed: number, sMm: number, biome: BiomeId): SurfaceId {
+  if (seed === CAPE_SEED) {
+    const station = sMm % 12_000_000;
+    if (station >= 8_000_000 || (station >= 5_200_000 && station < 5_650_000)) return "ice";
+    return station >= 3_000_000 ? "gravel" : "tarmac";
+  }
   if (hairpinAt(seed, sMm)) return "gravel";
   const base = biomeSurface(seed, sMm, biome);
   if (base === "ice" && Math.abs(curvatureAt(seed, sMm)) > 220) return "gravel";

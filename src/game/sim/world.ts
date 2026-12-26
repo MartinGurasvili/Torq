@@ -1,4 +1,4 @@
-import { CHUNK_LENGTH_MM, LOOKAHEAD_MM, SIM_VERSION } from "@/game/definitions";
+import { CAPE_SEED, CHUNK_LENGTH_MM, LOOKAHEAD_MM, SIM_VERSION } from "@/game/definitions";
 import {
   generateChunk,
   generateHazardsForChunk,
@@ -96,6 +96,12 @@ export class DriveWorld {
           (prev.kind === "avalanche" || hazard.kind === "avalanche"),
       );
       if (!conflict) this.hazards.push(hazard);
+    }
+    // Pass encounters are triggered by station. A newly prefetched chunk must
+    // never retroactively remove a vehicle from the current run or its replay.
+    if (this.seed === CAPE_SEED) {
+      this.traffic.push(...traffic);
+      return;
     }
     const avalanches = this.hazards.filter((hazard) => hazard.kind === "avalanche");
     const crossesAvalanche = (spec: TrafficSpec) =>

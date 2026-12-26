@@ -131,7 +131,7 @@ export type SimModule = {
   TICK_HZ: 60;
   CHUNK_LENGTH_MM: 128_000;
   createWorld(seed: number, simVersion: string): WorldView;
-  createInitialState(args: { seed: number; simVersion: string }): SimState;
+  createInitialState(args: { seed: number; simVersion: string; startMm?: number }): SimState;
   step(state: SimState, input: SimInput, world: WorldView): SimState;
   interpolate(prev: SimState, next: SimState, alpha: number): VisualPose;
   creditedDistanceMm(state: SimState): number;

@@ -51,3 +51,5 @@ captures/
 # os
 .DS_Store
 Thumbs.db
+# Non-commercial local traffic previews
+/public/game/traffic-local/

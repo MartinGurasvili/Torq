@@ -60,5 +60,11 @@ export function assertSameOrigin(request: Request): boolean {
     const host = request.headers.get("host");
     return Boolean(host);
   }
+  if (process.env.NODE_ENV === "development" && !process.env.TORQ_SITE_ORIGIN?.trim()) {
+    const host = request.headers.get("host");
+    if (host && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) {
+      return origin === `${new URL(request.url).protocol}//${host}`;
+    }
+  }
   return allowedOrigins().includes(origin.replace(/\/$/, ""));
 }

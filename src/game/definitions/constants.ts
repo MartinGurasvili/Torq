@@ -1,5 +1,8 @@
 export const SIM_VERSION = "torq-sim-3";
-export const PATH_BUILD = "cliff-bends-1";
+export const PATH_BUILD = "capo-verde-2";
+// The curated drive shares a single centreline and scenery across preview and replay.
+export const CAPE_SEED = 710042;
+export const ROLL_IN_LIMIT_MM = 420_000;
 export const TICK_HZ = 60 as const;
 export const CHUNK_LENGTH_MM = 128_000 as const;
 export const SAMPLE_STEP_MM = 1_000;
@@ -23,7 +26,7 @@ export const INTRO_HANDOVER_TICK = 180;
 export const PATH_SEGMENT_MM = 64_000;
 export const PATH_EASE_MM = 8_000;
 
-export const SPEED_CEILING_MM_PER_TICK = 480;
+export const SPEED_CEILING_MM_PER_TICK = 602;
 export const SURFACE_IDS = ["tarmac", "gravel", "mud", "ice"] as const;
 export const BIOME_IDS = ["highlands", "pine", "rocky", "alpine"] as const;
 export const HAZARD_KINDS = ["oncoming", "truck", "tree", "rockfall", "avalanche"] as const;

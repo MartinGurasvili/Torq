@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { CAPE_SEED } from "@/game/definitions";
+import { villageAt } from "./routeDetail";
+import { amalfiTerrain } from "./amalfi";
 import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
 import type { WorldView } from "@/contracts/sim";
 import { meshLateralMm, wallOutMm } from "@/game/render/curveMesh";
@@ -10,7 +13,6 @@ export type CoastQuality = {
   waterfallCount: number;
   houseCount: number;
   stackCount: number;
-  headlandCount: number;
 };
 
 type CoastHandle = {
@@ -232,7 +234,7 @@ function fallHash(s: number) {
 }
 
 export function coastalFallStations(sMm: number, phone: boolean): number[] {
-  const spacing = 18_000;
+  const spacing = 74_000;
   const start = Math.floor((sMm - 36_000) / spacing) * spacing;
   const picked: number[] = [];
   for (let s = start; s <= sMm + (phone ? 280_000 : 360_000); s += spacing) {
@@ -242,7 +244,7 @@ export function coastalFallStations(sMm: number, phone: boolean): number[] {
     }
     picked.push(s + Math.floor(h * 7_000));
   }
-  const ahead = picked.filter((s) => s >= sMm - 24_000).sort((a, b) => a - b);
+  const ahead = picked.filter((s) => s >= Math.max(0, sMm - 24_000) && s <= sMm + (phone ? 110_000 : 170_000));
   return ahead.slice(0, phone ? 1 : 2);
 }
 
@@ -252,13 +254,7 @@ export function coastQuality(phone: boolean): CoastQuality {
     waterfallCount: phone ? 1 : 2,
     houseCount: phone ? 4 : 8,
     stackCount: phone ? 2 : 6,
-    headlandCount: phone ? 2 : 5,
   };
-}
-
-function stationS(sMm: number, spacingMm: number, offsetMm: number, index: number) {
-  const first = Math.floor((sMm - 12_000) / spacingMm) * spacingMm + offsetMm;
-  return first + index * spacingMm;
 }
 
 function stationsInRange(sMm: number, spacingMm: number, offsetMm: number, behindMm: number, aheadMm: number) {
@@ -272,13 +268,18 @@ function stationsInRange(sMm: number, spacingMm: number, offsetMm: number, behin
   return stations;
 }
 
-export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: THREE.WebGLRenderer): CoastHandle {
+export function fenceStation(sMm: number, index: number) {
+  return (Math.floor(sMm / 3200) - 34 + index) * 3200;
+}
+
+export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: THREE.WebGLRenderer,
+  nodes?: { water: THREE.Material; fall: THREE.Material }): CoastHandle {
   const quality = coastQuality(phone);
   const group = new THREE.Group();
   group.name = "torq-coast";
   scene.add(group);
 
-  const reflectTarget = phone
+  const reflectTarget = phone || nodes
     ? null
     : new THREE.WebGLRenderTarget(512, 512, { type: THREE.UnsignedByteType, samples: 0 });
   if (reflectTarget) {
@@ -291,19 +292,69 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
   }
   const reflectFallback = new THREE.DataTexture(new Uint8Array([48, 96, 112, 255]), 1, 1);
   reflectFallback.needsUpdate = true;
-  const waterMat = waterMaterial(phone);
-  waterMat.uniforms.tReflect = { value: reflectTarget?.texture ?? reflectFallback };
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(900, 900, phone ? 1 : 48, phone ? 1 : 48), waterMat);
+  const waterMat = nodes?.water ?? waterMaterial(phone);
+  if (waterMat instanceof THREE.ShaderMaterial) waterMat.uniforms.tReflect = { value: reflectTarget?.texture ?? reflectFallback };
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(1_600, 1_600, phone ? 1 : 48, phone ? 1 : 48), waterMat);
   water.rotation.x = -Math.PI / 2;
   water.frustumCulled = false;
   group.add(water);
 
-  const fallMat = fallMaterial();
+  const fallMat = nodes?.fall ?? fallMaterial();
   const fallGeo = makeFallGeometry();
   const liveFalls = new Map<number, THREE.Group>();
 
+  const facade = document.createElement("canvas");
+  facade.width = facade.height = 512;
+  const paint = facade.getContext("2d")!;
+  paint.scale(4, 4);
+  const stucco = paint.createLinearGradient(0, 0, 0, 128);
+  stucco.addColorStop(0, "#ad9d86");
+  stucco.addColorStop(0.12, "#f7efe0");
+  stucco.addColorStop(0.8, "#fffdf7");
+  stucco.addColorStop(1, "#e4dace");
+  paint.fillStyle = stucco;
+  paint.fillRect(0, 0, 128, 128);
+  paint.fillStyle = "#4833221a";
+  for (let i = 0; i < 6000; i++) paint.fillRect(fallHash(i) * 128, fallHash(i + 11000) * 128, 0.65, 0.45);
+  for (const x of [20, 78]) {
+    paint.fillStyle = "#4a37263b";
+    paint.fillRect(x - 10, 33, 54, 63);
+    paint.fillStyle = "#fff7db";
+    paint.fillRect(x - 3, 24, 35, 66);
+    for (const sx of [x - 11, x + 30]) {
+      paint.fillStyle = "#304f47";
+      paint.fillRect(sx, 28, 10, 57);
+      paint.fillStyle = "#66806c";
+      for (let y = 30; y < 84; y += 3) paint.fillRect(sx + 1, y, 8, 1);
+    }
+    const glass = paint.createLinearGradient(0, 28, 0, 84);
+    glass.addColorStop(0, "#18252d");
+    glass.addColorStop(0.48, "#698595");
+    glass.addColorStop(1, "#273839");
+    paint.fillStyle = glass;
+    paint.fillRect(x, 28, 29, 57);
+    paint.fillStyle = "#e4ddcd";
+    paint.fillRect(x + 13, 28, 2, 57);
+    paint.fillRect(x, 46, 29, 1.6);
+    paint.fillRect(x, 65, 29, 1.6);
+    paint.fillStyle = "#43332380";
+    paint.fillRect(x - 5, 88, 40, 6);
+    paint.fillStyle = "#fffcf1";
+    paint.fillRect(x - 5, 84, 39, 5);
+    paint.fillStyle = "#984622";
+    paint.fillRect(x + 2, 80, 24, 5);
+    for (let j = 0; j < 40; j++) {
+      paint.fillStyle = j % 5 ? "#496538" : "#f56145";
+      paint.beginPath();
+      paint.arc(x + 1 + fallHash(j) * 26, 76 + fallHash(j + 40) * 5, 1.9, 0, 2 * Math.PI);
+      paint.fill();
+    }
+  }
+  const windows = new THREE.CanvasTexture(facade);
+  windows.colorSpace = THREE.SRGBColorSpace;
+  windows.wrapT = THREE.RepeatWrapping;
   const houseMats = [0xe7c7b0, 0xd9b48a, 0xc9846a, 0xe8d7b8, 0xb7c4b0].map(
-    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.86 }),
+    (color) => new THREE.MeshStandardMaterial({ color, map: windows, roughness: 0.86 }),
   );
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x8a4b3a, roughness: 0.8 });
   const houses = new THREE.Group();
@@ -351,72 +402,51 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
   });
   const liveStacks = new Map<number, THREE.Mesh>();
 
-  const headMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: cliffMaps.map,
-    normalMap: cliffMaps.normalMap,
-    roughnessMap: cliffMaps.roughnessMap,
-    roughness: 0.95,
-    metalness: 0.02,
-  });
-  headMat.normalScale = new THREE.Vector2(0.88, 0.88);
-  const headGeos = [0, 1, 2, 3, 4].map((i) => {
-    const geo = new THREE.IcosahedronGeometry(30 + i * 5, 3);
-    const pos = geo.getAttribute("position");
-    const vertex = new THREE.Vector3();
-    for (let v = 0; v < pos.count; v += 1) {
-      vertex.fromBufferAttribute(pos, v);
-      const n = fbm(vertex.x * 0.045 + i * 3.1, vertex.z * 0.045, 4);
-      const ridge = fbm(vertex.x * 0.16, vertex.y * 0.12 + i, 4);
-      const cut = fbm(vertex.z * 0.09 + i, vertex.y * 0.07, 3);
-      vertex.multiplyScalar(0.7 + n * 0.28 + ridge * 0.26);
-      vertex.x += (cut - 0.5) * 6.5;
-      vertex.z += (ridge - 0.5) * 5.2;
-      if (vertex.y < 0) {
-        vertex.y *= 0.55;
-      } else {
-        vertex.y *= 1.32;
-      }
-      pos.setXYZ(v, vertex.x, vertex.y, vertex.z);
-    }
-    geo.scale(2.15, 1.28, 1.05);
-    return finishRockGeometry(geo);
-  });
-  const liveHeads = new Map<number, THREE.Mesh>();
+  // Baked directional colour keeps the far terrain to a single draw.
+  const bay = new THREE.Mesh(amalfiTerrain(phone), new THREE.MeshBasicMaterial({
+    map: cliffMaps.map, vertexColors: true, fog: true, side: THREE.DoubleSide,
+  }));
+  group.add(bay);
 
-  const parapetMat = new THREE.MeshStandardMaterial({ color: 0xb7aa96, roughness: 0.94 });
-  const parapet = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.38, 1.7), parapetMat, phone ? 36 : 72);
-  parapet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  parapet.frustumCulled = true;
-  group.add(parapet);
-  const dummy = new THREE.Object3D();
-
+  const roadside = createRoadside(scene, phone);
+  const { parapetMat } = roadside;
+  let lastWorld: WorldView | undefined;
+  let lastS = 0;
   const makeHouse = (world: WorldView, s: number, index: number) => {
     const frame = roadPoint(world, s, 0);
-    const lat = meshLateralMm(world, s, frame.wallSide * (frame.corridorM * 1000 + 3_400 + (index % 3) * 350), "cliff");
+    const lat = meshLateralMm(world, s, frame.wallSide * (frame.corridorM * 1000 + 2200 + (index % 3) * 130), "cliff");
     const point = roadPoint(world, s, lat);
-    const terrace = 6.4 + (index % 3) * 0.9;
+    const floors = 2 + (index % 2);
+    const terrace = 1.2 + (index % 2) * 0.7;
     const house = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.1, 3.6), houseMats[index % houseMats.length]!);
-    body.position.set(point.x, point.y + terrace, point.z);
-    body.rotation.y = point.heading;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.5, 4), roofMat);
-    roof.position.set(point.x, point.y + terrace + 2.2, point.z);
-    roof.rotation.y = point.heading + Math.PI / 4;
-    house.add(body, roof);
+    house.position.set(point.x, point.y, point.z);
+    house.rotation.y = point.heading;
+    const walls = new THREE.BoxGeometry(4.2, floors * 3, 4.6);
+    const uv = walls.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * floors);
+    const body = new THREE.Mesh(walls, houseMats[index % houseMats.length]!);
+    body.position.y = terrace + floors * 1.5;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.55, 1.25, 4), roofMat);
+    roof.position.y = terrace + floors * 3 + 0.6;
+    roof.rotation.y = Math.PI / 4;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4.4, terrace + 0.2, 4.8), parapetMat);
+    base.position.y = terrace / 2 - 0.1;
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(4.45, 0.18, 4.85), parapetMat);
+    cornice.position.y = terrace + floors * 3;
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.55, 0.54), parapetMat);
+    chimney.position.set(0.78, cornice.position.y + 0.96, 0.86);
+    house.add(base, body, roof, cornice, chimney);
+    house.traverse(node => { node.castShadow = node.receiveShadow = true; });
     return house;
   };
 
   const syncHouses = (world: WorldView, sMm: number) => {
     const wanted = new Set<number>();
-    for (let i = 0; i < quality.houseCount + 2; i += 1) {
-      const s = stationS(sMm, 28_000, 18_000, i);
-      if (s < sMm - 24_000 || s > sMm + 560_000) {
-        continue;
-      }
+    for (const s of stationsInRange(sMm, 12_000, 6_000, 105_000, phone ? 115_000 : 175_000)) {
+      if (!villageAt(s, world.sampleRoad(s).biome)) continue;
       wanted.add(s);
       if (!liveHouses.has(s)) {
-        const house = makeHouse(world, s, i);
+        const house = makeHouse(world, s, Math.floor(s / 12_000));
         liveHouses.set(s, house);
         houses.add(house);
       }
@@ -467,18 +497,13 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
         liveStacks.set(-1, stack);
         group.add(stack);
       }
-      if (liveHeads.size === 0) {
-        const head = new THREE.Mesh(headGeos[0]!, headMat);
-        head.position.set(0, -400, 0);
-        liveHeads.set(-1, head);
-        group.add(head);
-      }
     },
     update(world, sMm, timeSec, camera, drawRenderer) {
-      waterMat.uniforms.time!.value = timeSec;
-      fallMat.uniforms.time!.value = timeSec;
+      roadside.update(world, sMm);
+      if (waterMat instanceof THREE.ShaderMaterial) waterMat.uniforms.time!.value = timeSec;
+      if (fallMat instanceof THREE.ShaderMaterial) fallMat.uniforms.time!.value = timeSec;
       const here = roadPoint(world, sMm, 0);
-      const seaLat = here.seaSide * 490_000;
+      const seaLat = here.seaSide * 140_000;
       const sea = roadPoint(world, sMm, seaLat);
       water.position.set(sea.x, here.y - 27.2, sea.z);
       water.rotation.order = "YXZ";
@@ -499,17 +524,22 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
         group.remove(primedStack);
         liveStacks.delete(-1);
       }
-      const primedHead = liveHeads.get(-1);
-      if (primedHead) {
-        group.remove(primedHead);
-        liveHeads.delete(-1);
+      // Station IDs repeat on restart, but the new seed can reverse the coast.
+      if (world !== lastWorld || sMm < lastS) {
+        for (const house of liveHouses.values()) {
+          houses.remove(house);
+          house.traverse(node => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
+        }
+        liveHouses.clear();
+        for (const fall of liveFalls.values()) group.remove(fall);
+        for (const stack of liveStacks.values()) group.remove(stack);
+        liveFalls.clear();
+        liveStacks.clear();
+        lastWorld = world;
       }
       syncHouses(world, sMm);
 
-      const fallStations = stationsInRange(sMm, 52_000, 18_000, 28_000, quality.phone ? 520_000 : 620_000).slice(
-        0,
-        quality.waterfallCount + 1,
-      );
+      const fallStations = coastalFallStations(sMm, quality.phone);
       const wantedFalls = new Set(fallStations);
       for (const s of fallStations) {
         let fall = liveFalls.get(s);
@@ -543,7 +573,7 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
         }
         const frame = roadPoint(world, s, 0);
         const point = roadPoint(world, s, frame.seaSide * (frame.halfWidthM * 1000 + 96_000 + (index % 3) * 12_000));
-        stack.position.set(point.x, here.y - 23.6, point.z);
+        stack.position.set(point.x, water.position.y, point.z);
         stack.scale.set(0.92, 1.28 + (index % 3) * 0.12, 0.86);
         stack.visible = true;
       }
@@ -554,47 +584,11 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
         }
       }
 
-      const headStations = stationsInRange(sMm, 42_000, 140_000, 60_000, 640_000).slice(0, quality.headlandCount + 1);
-      const wantedHeads = new Set(headStations);
-      for (const [index, s] of headStations.entries()) {
-        let head = liveHeads.get(s);
-        if (!head) {
-          head = new THREE.Mesh(headGeos[index % headGeos.length]!, headMat);
-          liveHeads.set(s, head);
-          group.add(head);
-        }
-        const frame = roadPoint(world, s, 0);
-        const point = roadPoint(world, s, frame.seaSide * (240_000 + index * 32_000));
-        head.position.set(point.x, here.y - 28.6, point.z);
-        head.scale.set(1.95, 1.22, 1.55);
-        head.rotation.y = index * 0.4;
-        head.visible = true;
-      }
-      for (const [s, head] of liveHeads) {
-        if (s >= 0 && !wantedHeads.has(s) && s < sMm - 90_000) {
-          group.remove(head);
-          liveHeads.delete(s);
-        }
-      }
+      bay.position.set(here.x, water.position.y, here.z);
 
-      const count = parapet.instanceMatrix.count;
-      for (let i = 0; i < count; i += 1) {
-        const s = Math.max(0, sMm - 8_000 + i * 1_600);
-        const frame = roadPoint(world, s, 0);
-        const lat = meshLateralMm(world, s, frame.seaSide * (frame.halfWidthM * 1000 + 280), "drop");
-        const point = roadPoint(world, s, lat);
-        dummy.position.set(point.x, point.y + 0.22, point.z);
-        dummy.rotation.set(0, point.heading, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        parapet.setMatrixAt(i, dummy.matrix);
-      }
-      parapet.count = count;
-      parapet.instanceMatrix.needsUpdate = true;
-      parapet.computeBoundingSphere();
-
+      lastS = sMm;
       const activeRenderer = drawRenderer ?? renderer;
-      if (reflectTarget && camera && activeRenderer && waterMat.uniforms.reflectOn!.value > 0.5) {
+      if (reflectTarget && camera && activeRenderer && waterMat instanceof THREE.ShaderMaterial && waterMat.uniforms.reflectOn!.value > 0.5) {
         camera.updateMatrixWorld(true);
         water.updateMatrixWorld(true);
         const waterPos = new THREE.Vector3().setFromMatrixPosition(water.matrixWorld);
@@ -656,14 +650,15 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
       fallMat.dispose();
       fallGeo.dispose();
       for (const mat of houseMats) mat.dispose();
+      windows.dispose();
+      roadside.dispose();
       roofMat.dispose();
       stackMat.dispose();
-      headMat.dispose();
+      bay.material.dispose();
+      bay.geometry.dispose();
       disposeMaps(cliffMaps);
-      parapet.geometry.dispose();
-      parapetMat.dispose();
       for (const geo of stackGeos) geo.dispose();
-      for (const geo of headGeos) geo.dispose();
+
       for (const house of liveHouses.values()) {
         house.traverse((node) => {
           const mesh = node as THREE.Mesh;
@@ -672,6 +667,142 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
           }
         });
       }
+    },
+  };
+}
+export function createRoadside(scene: THREE.Scene, phone: boolean) {
+  const group = new THREE.Group();
+  scene.add(group);
+  const masonry = document.createElement("canvas");
+  masonry.width = 256;
+  masonry.height = 128;
+  const stone = masonry.getContext("2d")!;
+  stone.fillStyle = "#71695c";
+  stone.fillRect(0, 0, 256, 128);
+  for (let row = 0; row < 8; row++) {
+    for (let col = -1; col < 8; col++) {
+      const shade = 42 + Math.round(fallHash(row * 8 + col) * 28);
+      stone.fillStyle = `hsl(32, 16%, ${shade}%)`;
+      stone.fillRect(col * 32 + row % 2 * 16, row * 16, 31, 15);
+    }
+  }
+  const blocks = new THREE.CanvasTexture(masonry);
+  blocks.colorSpace = THREE.SRGBColorSpace;
+  blocks.wrapS = blocks.wrapT = THREE.RepeatWrapping;
+  const parapetMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: blocks, roughness: 0.94 });
+
+  // Open-sided rockfall gallery on the straight below the ridge. The stone
+  // ribs share a mesh; both feet sit outside the drivable corridor.
+  const arch = new THREE.Shape();
+  arch.moveTo(-8.2, -1.4);
+  arch.lineTo(-8.2, 7.8);
+  arch.lineTo(5.15, 7.8);
+  arch.lineTo(5.15, -1.4);
+  arch.lineTo(4.12, -1.4);
+  arch.lineTo(4.12, 3.85);
+  arch.bezierCurveTo(4.12, 7.7, -7.24, 7.7, -7.24, 3.85);
+  arch.lineTo(-7.24, -1.4);
+  arch.closePath();
+  const ribs = new THREE.InstancedMesh(new THREE.ExtrudeGeometry(arch, {
+    depth: 1, bevelSegments: 2, bevelSize: 0.065, bevelThickness: 0.06,
+  }), parapetMat, 11);
+  // ExtrudeGeometry supplies world-unit UVs; one masonry tile spans 4 x 2 m.
+  const uv = ribs.geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 4, uv.getY(i) / 2);
+  const deck = new THREE.InstancedMesh(new THREE.BoxGeometry(13.9, 0.52, 7.04),
+    new THREE.MeshStandardMaterial({ color: 0x837463, roughness: 0.87 }), 10);
+  const gallery = new THREE.Group();
+  gallery.add(ribs, deck);
+  group.add(gallery);
+  ribs.castShadow = deck.castShadow = ribs.receiveShadow = deck.receiveShadow = true;
+  let galleryWorld: WorldView | undefined;
+  function placeGallery(world: WorldView) {
+    galleryWorld = world;
+    const base = roadPoint(world, 205_000, 0);
+    gallery.position.set(base.x, base.y, base.z);
+    gallery.rotation.y = base.heading;
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i <= 10; i++) {
+      const dy = roadPoint(world, 205_000 + i * 7000, 0).y - base.y;
+      ribs.setMatrixAt(i, matrix.makeTranslation(0, dy, i * 7 - 0.5));
+      if (i < 10) deck.setMatrixAt(i, matrix.makeTranslation(-1.5, dy + 7.87, i * 7 + 3.5));
+    }
+    ribs.instanceMatrix.needsUpdate = deck.instanceMatrix.needsUpdate = true;
+  }
+  const count = phone ? 77 : 96;
+  const wood = new THREE.MeshStandardMaterial({ color: 0x514038, roughness: 0.9 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aabb0, metalness: 0.68, roughness: 0.42 });
+  const amber = new THREE.MeshStandardMaterial({ color: 0xff9b38, emissive: 0x9b4006 });
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 1.15, 0.17), wood, count);
+  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(0.085, 0.135, 1), steel, count * 2);
+  const markers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.07, 0.18), amber, count);
+  const fence = [posts, rails, markers];
+  for (const part of fence) {
+    part.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    part.castShadow = part.receiveShadow = true;
+    part.layers.enable(1);
+    group.add(part);
+  }
+  const dummy = new THREE.Object3D();
+  let fenceWorld: WorldView | undefined;
+  let fenceStart = NaN;
+
+  return {
+    parapetMat,
+    update(world: WorldView, sMm: number) {
+      gallery.visible = world.seed === CAPE_SEED && sMm < 420_000;
+      if (gallery.visible && galleryWorld !== world) placeGallery(world);
+      if (world !== fenceWorld || fenceStation(sMm, 0) !== fenceStart) {
+        fenceWorld = world;
+        fenceStart = fenceStation(sMm, 0);
+        let previous: ReturnType<typeof roadPoint> | undefined;
+        rails.count = 0;
+        for (let i = 0; i < count; i++) {
+          const s = fenceStation(sMm, i);
+          const frame = roadPoint(world, s, 0);
+          const lat = meshLateralMm(world, s, frame.seaSide * (frame.halfWidthM * 1000 + 110), "drop");
+          const point = roadPoint(world, s, lat);
+          dummy.position.set(point.x, point.y + 0.5, point.z);
+          dummy.rotation.set(0, point.heading, 0);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          posts.setMatrixAt(i, dummy.matrix);
+          dummy.position.y += 0.48;
+          dummy.updateMatrix();
+          markers.setMatrixAt(i, dummy.matrix);
+          if (previous && previous.seaSide === point.seaSide) {
+            const dx = point.x - previous.x, dy = point.y - previous.y, dz = point.z - previous.z;
+            dummy.scale.z = Math.hypot(dx, dy, dz) + 0.035;
+            for (const h of [0.42, 0.81]) {
+              dummy.position.set(point.x - dx / 2, point.y - dy / 2 + h, point.z - dz / 2);
+              dummy.lookAt(point.x, point.y + h, point.z);
+              dummy.updateMatrix();
+              rails.setMatrixAt(rails.count++, dummy.matrix);
+            }
+          }
+          previous = point;
+        }
+        for (const part of fence) {
+          part.instanceMatrix.needsUpdate = true;
+          part.computeBoundingSphere();
+        }
+      }
+
+    },
+    dispose() {
+      scene.remove(group);
+      blocks.dispose();
+      for (const part of fence) {
+        part.geometry.dispose();
+        part.material.dispose();
+        part.dispose();
+      }
+      ribs.geometry.dispose();
+      ribs.dispose();
+      deck.geometry.dispose();
+      deck.material.dispose();
+      deck.dispose();
+      parapetMat.dispose();
     },
   };
 }

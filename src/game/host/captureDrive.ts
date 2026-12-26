@@ -1,5 +1,6 @@
 import type { SimInput, SimState, WorldView } from "@/contracts/sim";
-import { BIOMES, EXPEDITION_4X4, ONCOMING_SPEED_MM_PER_TICK, TRUCK_SPEED_MM_PER_TICK } from "@/game/definitions";
+import { imminentHazard } from "./hazardWarning";
+import { CAPE_SEED, BIOMES, EXPEDITION_4X4, ONCOMING_SPEED_MM_PER_TICK, TRUCK_SPEED_MM_PER_TICK } from "@/game/definitions";
 import { followCliffRoadInput } from "@/game/sim/intro";
 
 const CAR_HALF_MM = EXPEDITION_4X4.halfWidthMm;
@@ -217,6 +218,15 @@ export function captureDriveInput(state: SimState, world?: WorldView): SimInput 
     return { steer: 0, brake: 0 };
   }
   const sample = world.sampleRoad(state.vehicle.sMm);
+  if (state.seed === CAPE_SEED) {
+    // Use the same warning order as the HUD. Follow the open lane rather
+    // than trying to clear two consecutive, opposite obstacles at once.
+    const hazard = imminentHazard(state);
+    const goal = hazard?.kind === "oncoming" ? -1000 : hazard?.escapeLateralMm ?? 0;
+    const delta = goal - state.vehicle.lateralMm;
+    const steer = Math.max(-100, Math.min(100, Math.round(delta / 19 - state.vehicle.headingMilliDeg / 145)));
+    return { steer, brake: Math.abs(delta) > 2500 && state.vehicle.speedMmPerTick > 330 ? 60 : 0 };
+  }
   let target = chooseTarget(state, world);
   const nearby = state.hazards.filter((hazard) => relevantHazard(state, hazard));
   const blockedTruck = nearby.find(

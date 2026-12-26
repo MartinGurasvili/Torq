@@ -1,10 +1,27 @@
-import { LOOKAHEAD_MM, LOOKBEHIND_MM, SURFACES } from "@/game/definitions";
-import { trafficAtTick, type HazardSpec, type TrafficSpec } from "./generate";
+import { CAPE_SEED, LOOKAHEAD_MM, ONCOMING_SPEED_MM_PER_TICK, LOOKBEHIND_MM, SPEED_CEILING_MM_PER_TICK, SURFACES } from "@/game/definitions";
+import { PASS_TRAFFIC_LEAD_MM, trafficAtTick, type HazardSpec, type TrafficSpec } from "./generate";
 import { absInt } from "./math";
-import type { HazardActor, TrafficActor } from "./types";
+import type { HazardActor, SimState, TrafficActor } from "./types";
 import type { DriveWorld } from "./world";
 
-export function trafficActorsAt(world: DriveWorld, tick: number, sMm: number): TrafficActor[] {
+export function trafficActorsAt(world: DriveWorld, tick: number, sMm: number, previous?: SimState): TrafficActor[] {
+  if (world.seed === CAPE_SEED) {
+    // Advance only actors already in the replay state. Newly streamed sections
+    // contribute at a single crossing, not at an absolute time since tick zero.
+    const active: TrafficActor[] = [];
+    if (!previous) return active;
+    for (const car of previous.traffic) {
+      const next = car.sMm + ONCOMING_SPEED_MM_PER_TICK;
+      if (next >= sMm - LOOKBEHIND_MM) active.push({...car, sMm:next});
+    }
+    for (const spec of world.traffic) {
+      const trigger = spec.spawnSMm - PASS_TRAFFIC_LEAD_MM;
+      if (previous.vehicle.sMm >= trigger || sMm < trigger) continue;
+      const {id, kind, spawnSMm, lateralMm, lengthMm, widthMm} = spec;
+      active.push({id, kind, sMm:spawnSMm, lateralMm, lengthMm, widthMm});
+    }
+    return active;
+  }
   const out: TrafficActor[] = [];
   for (const spec of world.traffic) {
     const pose = trafficAtTick(spec, tick);
@@ -27,7 +44,8 @@ export function hazardActorsAt(world: DriveWorld, _tick: number, sMm: number): H
   for (const spec of world.hazards) {
     if (spec.sMm < sMm - LOOKBEHIND_MM || spec.sMm > sMm + LOOKAHEAD_MM) continue;
     const warningTicks = Math.max(180, spec.activeFromTick - spec.warnFromTick);
-    const warnDist = SURFACES.tarmac.topSpeedMmPerTick * warningTicks;
+    const approach = world.seed === CAPE_SEED ? SPEED_CEILING_MM_PER_TICK : SURFACES.tarmac.topSpeedMmPerTick;
+    const warnDist = approach * warningTicks;
     const halfLen = (spec.lengthMm / 2) | 0;
     const warning = sMm >= spec.sMm - warnDist && sMm <= spec.sMm + halfLen;
     const active =
@@ -40,9 +58,9 @@ export function hazardActorsAt(world: DriveWorld, _tick: number, sMm: number): H
   return out;
 }
 
-export function trafficHazardActors(traffic: TrafficActor[], tick: number, playerSMm: number): HazardActor[] {
+export function trafficHazardActors(traffic: TrafficActor[], seed: number, playerSMm: number): HazardActor[] {
   return traffic.map((actor) => {
-    const warning = actor.sMm > playerSMm - 8_000 && actor.sMm < playerSMm + 90_000;
+    const warning = actor.sMm > playerSMm - 8_000 && actor.sMm < playerSMm + (seed === CAPE_SEED ? 150_000 : 90_000);
     return {
       id: actor.id,
       kind: actor.kind,

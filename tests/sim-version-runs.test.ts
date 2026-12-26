@@ -63,6 +63,32 @@ describe("sim version run migration", () => {
     resetLocalDbForTests();
   });
 
+  it("validates the scenic roll-in on the server without awarding distance", async () => {
+    const subjectId = getOrCreateSubjectFromGuestCookie(undefined).subject.id;
+    expect((await startRun({ subjectId, mode: "drive", startMm: 900000 })).ok).toBe(false);
+    const run = await startRun({ subjectId, mode: "drive", startMm: 120000 });
+    if (!run.ok) throw new Error(run.code);
+    expect(run.run.seed).toBe(710042);
+    expect(run.run.startMm).toBe(120000);
+    expect(runState(run.run.id).high_water_mm).toBe(0);
+  });
+
+  it("restarts only an owned finished route with fresh run state", async () => {
+    const subjectId = getOrCreateSubjectFromGuestCookie(undefined).subject.id;
+    const other = getOrCreateSubjectFromGuestCookie(undefined).subject.id;
+    const original = await startRun({ subjectId, mode: "drive" });
+    if (!original.ok) throw new Error(original.code);
+    const restartOf = original.run.id;
+    finishRun({ subjectId, runId: restartOf });
+    const foreign = await startRun({ subjectId: other, mode: "drive", restartOf });
+    expect(foreign.ok).toBe(false);
+    const fresh = await startRun({ subjectId, mode: "drive", restartOf });
+    if (!fresh.ok) throw new Error(fresh.code);
+    expect(fresh.run.seed).toBe(original.run.seed);
+    expect(fresh.run.id).not.toBe(restartOf);
+    expect(runState(fresh.run.id).high_water_mm).toBe(0);
+  });
+
   it("abandons an unfinished torq-sim-1 run on resume", async () => {
     const { subject, cookieValue } = getOrCreateSubjectFromGuestCookie(undefined);
     insertRun({

@@ -76,6 +76,7 @@ Checkout refuses to run if any Shopify, Tapstitch, Stripe or mail credential is 
 | `pnpm test`, `pnpm test:watch` | Vitest, once or in watch mode |
 | `pnpm test:e2e` | Playwright tests in `tests/e2e` |
 | `pnpm seed:local` | Creates the local catalogue, editorial content and staff accounts |
+| `pnpm preview:local` | After `pnpm build`, preview at `http://127.0.0.1:3194/expedition` with a matching `TORQ_SITE_ORIGIN`. |
 
 Don't run `pnpm build` in a checkout where `pnpm dev` is running. Build in a separate copy. The build downloads its fonts from Google Fonts, so it needs network access. To run a production build with the mock checkout, set `APP_MODE=local`.
 

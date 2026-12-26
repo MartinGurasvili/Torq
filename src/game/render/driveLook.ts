@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -30,9 +31,6 @@ export type DriveLook = {
   phone: boolean;
   terrain: SurfaceMaps;
   tarmac: SurfaceMaps;
-  gravel: SurfaceMaps;
-  mud: SurfaceMaps;
-  ice: SurfaceMaps;
   shoulder: SurfaceMaps;
   paint: SurfaceMaps;
   rubber: SurfaceMaps;
@@ -46,7 +44,7 @@ export type DriveLook = {
   setFog: (color: number, density: number) => void;
   setPhone: (phone: boolean) => void;
   resize: (width: number, height: number) => void;
-  render: (scene: THREE.Scene, camera: THREE.Camera) => void;
+  render: (scene: THREE.Scene, camera: THREE.Camera, blur?: number) => void;
   info: () => { triangles: number; calls: number };
   dispose: () => void;
 };
@@ -68,11 +66,11 @@ const LOOK_STEPS = {
 
 export function readLookLevel(phone = false) {
   if (typeof window === "undefined") {
-    return phone ? 0 : 12;
+    return phone ? 3 : 12;
   }
   const raw = new URLSearchParams(window.location.search).get("look");
   if (!raw) {
-    return phone ? 0 : 12;
+    return phone ? 3 : 12;
   }
   const value = Number(raw);
   return Number.isFinite(value) ? Math.max(0, Math.min(12, Math.floor(value))) : phone ? 0 : 12;
@@ -110,7 +108,7 @@ function kindFromName(name: string, fallback: LookKind): LookKind {
 }
 
 export function createDriveLook(args: {
-  renderer: THREE.WebGLRenderer;
+  renderer: THREE.WebGLRenderer | import("three/webgpu").WebGPURenderer;
   phone: boolean;
   bloomThreshold: number;
   bloomStrength: number;
@@ -118,13 +116,11 @@ export function createDriveLook(args: {
   fogDensity: number;
 }): DriveLook {
   const level = readLookLevel(args.phone);
+  const legacy = args.renderer instanceof THREE.WebGLRenderer;
   let phone = args.phone;
   const size = phone ? 256 : 512;
   const terrain = makeTerrainMaps(size);
   const tarmac = makeRoadMaps("tarmac", size);
-  const gravel = makeRoadMaps("gravel", size);
-  const mud = makeRoadMaps("mud", size);
-  const ice = makeRoadMaps("ice", size);
   const shoulder = makeRoadMaps("shoulder", size);
   const paint = makePaintMaps(size);
   const rubber = makeRubberMaps(size);
@@ -180,7 +176,8 @@ export function createDriveLook(args: {
         std.roughness = 0.28;
         std.metalness = 0.82;
       } else if (kind === "paint" || kind === "car") {
-        std.roughness = 0.46;
+        std.roughness = 0.32;
+        std.envMapIntensity = 1.18;
         std.metalness = 0.22;
       }
     }
@@ -199,7 +196,7 @@ export function createDriveLook(args: {
 
     const wantsShader =
       level >= LOOK_STEPS.translucency || level >= LOOK_STEPS.rim || level >= LOOK_STEPS.fog;
-    if (!wantsShader) {
+    if (!legacy || !wantsShader) {
       std.needsUpdate = true;
       return;
     }
@@ -287,10 +284,16 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
         let target = material;
         if (kind === "paint" && level >= LOOK_STEPS.roughMetal && !(material as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
           target = clonePhysical(material);
-          (target as THREE.MeshPhysicalMaterial).clearcoat = 0.42;
-          (target as THREE.MeshPhysicalMaterial).clearcoatRoughness = 0.38;
+          (target as THREE.MeshPhysicalMaterial).clearcoat = 0.72;
+          (target as THREE.MeshPhysicalMaterial).clearcoatRoughness = 0.18;
         }
         applyMaterial(target, kind === "plain" ? fallback : kind);
+        if (target instanceof THREE.MeshStandardMaterial && /glass/i.test(target.name)) {
+          target.roughness = 0.09;
+          target.roughnessMap = null;
+          target.normalMap = null;
+          target.envMapIntensity = 1.6;
+        }
         return target;
       });
       mesh.material = Array.isArray(mesh.material) ? next : next[0]!;
@@ -298,6 +301,20 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
   };
 
   let composer: EffectComposer | null = null;
+  const shutter = new ShaderPass({
+    uniforms: { tDiffuse: {value:null}, strength: {value:0} },
+    vertexShader: `varying vec2 coord;
+      void main() { coord = uv; gl_Position = vec4(position.xy,0.,1.); }`,
+    fragmentShader: `uniform sampler2D tDiffuse;
+      uniform float strength;
+      varying vec2 coord;
+      void main() {
+        vec2 radial = coord - vec2(.5,.55);
+        vec2 delta = radial * smoothstep(.23,.65,length(radial)) * strength * .027;
+        gl_FragColor = texture2D(tDiffuse,coord)*.35 + texture2D(tDiffuse,coord-delta*.33)*.3
+          + texture2D(tDiffuse,coord-delta*.67)*.23 + texture2D(tDiffuse,coord-delta)*.12;
+      }`,
+  });
   let bloom: UnrealBloomPass | null = null;
   let lastInfo = { triangles: 0, calls: 0 };
   let lastWidth = 1;
@@ -308,15 +325,14 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
     composer = null;
     bloom = null;
     const useBloom = level >= LOOK_STEPS.bloom && !phone;
-    const useOutput = level >= LOOK_STEPS.output || useBloom;
-    if (!useOutput) {
+    if (!(args.renderer instanceof THREE.WebGLRenderer)) {
       return;
     }
     composer = new EffectComposer(
       args.renderer,
       new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
-        samples: phone ? 0 : 4,
+        samples: 0,
       }),
     );
     composer.setPixelRatio(args.renderer.getPixelRatio());
@@ -334,6 +350,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
       bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), args.bloomStrength, args.bloomRadius, args.bloomThreshold);
       composer.addPass(bloom);
     }
+    composer.addPass(shutter);
     composer.addPass(new OutputPass());
     composer.setSize(lastWidth, lastHeight);
     bloom?.setSize(lastWidth, lastHeight);
@@ -346,9 +363,6 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
     },
     terrain,
     tarmac,
-    gravel,
-    mud,
-    ice,
     shoulder,
     paint,
     rubber,
@@ -383,12 +397,14 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
       composer?.setSize(width, height);
       bloom?.setSize(width, height);
     },
-    render(scene, camera) {
+    render(scene, camera, blur = 0) {
+      shutter.enabled = blur > 0.01;
+      shutter.uniforms.strength!.value = blur;
       if (!composer) {
         args.renderer.render(scene, camera);
         lastInfo = {
           triangles: args.renderer.info.render.triangles,
-          calls: args.renderer.info.render.calls,
+          calls: args.renderer instanceof THREE.WebGLRenderer ? args.renderer.info.render.calls : args.renderer.info.render.drawCalls,
         };
         return;
       }
@@ -401,18 +417,12 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
       return lastInfo;
     },
     dispose() {
+      shutter.dispose();
       composer?.dispose();
       bloom?.dispose();
-      for (const maps of [terrain, tarmac, gravel, mud, ice, shoulder, paint, rubber, metal, rock]) {
+      for (const maps of [terrain, tarmac, shoulder, paint, rubber, metal, rock]) {
         disposeMaps(maps);
       }
     },
   };
-}
-
-export function roadMapsFor(look: DriveLook, surface: string, snowRoad: boolean) {
-  if (snowRoad || surface === "ice") return look.ice;
-  if (surface === "gravel") return look.gravel;
-  if (surface === "mud") return look.mud;
-  return look.tarmac;
 }

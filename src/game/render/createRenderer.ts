@@ -1,20 +1,27 @@
 import * as THREE from "three";
+import { impactMotion, fallenPine, wetRoad } from "./roadEffects";
+import { previewOrbit, projectCarBox } from "./chaseCamera";
+import { villageAt } from "./routeDetail";
+import { passLight } from "./passLight";
 import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
-import type { BiomeId, SimState, VisualPose, WorldView } from "@/contracts/sim";
-import { BIOMES } from "@/game/definitions";
+import type { SimState, VisualPose, WorldView } from "@/contracts/sim";
+import { HAZARDS, BIOMES, CAPE_SEED, EXPEDITION_4X4 } from "@/game/definitions";
 import { placeChaseCamera, roadChaseFollow, type CarScreenBox } from "@/game/render/chaseCamera";
-import { coastalFallStations, createCoastScene } from "@/game/render/coastScene";
-import { createDriveLook, roadMapsFor } from "@/game/render/driveLook";
-import { ensureUv2, fbm, makeCliffMaps } from "@/game/render/proceduralMaps";
+import { tyreTrails } from "./tyreTrails";
+import { winterAt, speedLens, fallAngle, SNOWLINE_M } from "./alpine";
+import { winterScene } from "./winterScene";
+import { createRoadside } from "@/game/render/coastScene";
+import { createDriveLook } from "@/game/render/driveLook";
+import { fbm, makeCliffMaps } from "@/game/render/proceduralMaps";
 import { cloneModel, loadGameAssets, type GameAssets } from "@/game/render/loadGameAssets";
-import { hazardDrawSize, trafficFitScale } from "@/game/render/hazardPose";
+import { trafficFleet } from "./trafficFleet";
+import { hazardDrawSize } from "@/game/render/hazardPose";
 import {
   WALL_OUT_MM,
   WALL_Y_M,
   cliffWallScale,
   curveRadiusMm,
   insideLateralSign,
-  lookAheadMm,
   meshLateralMm,
   roadStations,
 } from "@/game/render/curveMesh";
@@ -50,33 +57,16 @@ export const EXPOSURE = 0.94;
 
 export type RendererHandle = {
   resize: (width: number, height: number) => void;
-  render: (state: SimState, pose: VisualPose, world: WorldView, visual?: { steer: number }) => void;
+  render: (state: SimState, pose: VisualPose, world: WorldView, visual?: { steer: number }, motion?: { preview?: number; crashSeconds?: number }) => void;
   metrics: () => { triangles: number; calls: number; frameMs: number };
   dispose: () => void;
-};
-
-export const BRACKEN_VISUAL = {
-  lengthM: 3.267,
-  lengthWithSpareM: 3.58,
-  widthM: 1.558,
-  heightM: 1.516,
-  wheelRadiusM: 0.317,
-} as const;
-
-const BIOME_LOOK: Record<
-  BiomeId,
-  { ground: number; hill: number; fog: number; sky: number; grass: number; snowRoad: boolean }
-> = {
-  highlands: { ground: 0xc4b07a, hill: 0x8aa06a, fog: 0xe7d3b4, sky: 0xf0d2b0, grass: 0xb7c56a, snowRoad: false },
-  pine: { ground: 0x6d7a4e, hill: 0x3f5a40, fog: 0xd4d0b8, sky: 0xd7c8ae, grass: 0x6f8a45, snowRoad: false },
-  rocky: { ground: 0x9a8b78, hill: 0x7a7166, fog: 0xddd0c0, sky: 0xe4d3c0, grass: 0x8d8a62, snowRoad: false },
-  alpine: { ground: 0xe4eef2, hill: 0xc5d4dc, fog: 0xdce8ef, sky: 0xe8f1f6, grass: 0xd5e0d4, snowRoad: true },
 };
 
 declare global {
   interface Window {
     __torqCarScreen?: CarScreenBox;
-    __torqRoadDebug?: { sMm: number; wallSide: number; seaSide: number; heading: number; curvature: number };
+    __torqRoadDebug?: { sMm: number; wallSide: number; seaSide: number; heading: number; curvature: number; fov: number; blur: number; snow: number; night: number; tracks?: boolean; spray?: number };
+    __torqTraffic?: { id: number; model: string; sMm: number }[];
     __torqHazards?: Array<{
       id: number;
       kind: string;
@@ -95,7 +85,7 @@ function hashNoise(x: number, y: number) {
   return n - Math.floor(n);
 }
 
-function ribbonGeometry(
+export function ribbonGeometry(
   world: WorldView,
   sMm: number,
   innerMm: number,
@@ -105,8 +95,9 @@ function ribbonGeometry(
   aheadMm = 180_000,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
+  const colors: number[] = [];
   const uvs: number[] = [];
-  const start = sMm - 36_000;
+  const start = sMm - 112_000;
   const end = sMm + aheadMm;
   const stations = roadStations(world, start, end, stepMm, Math.min(stepMm, 400));
 
@@ -140,30 +131,21 @@ function ribbonGeometry(
       );
       uvs.push(0, v, across * 0.35, v, across * 0.65, v, across, v);
     }
+    // Soft shade from the gallery deck, with light entering between the piers.
+    const cover = world.seed === CAPE_SEED ? THREE.MathUtils.smoothstep(s, 201000, 208000)
+      * (1 - THREE.MathUtils.smoothstep(s, 272000, 279000)) : 0;
+    const opening = Math.sin(Math.PI * (s - 205000) / 7000) ** 2;
+    const count = innerMm === 0 ? 2 : 4;
+    for (let i = 0; i < count; i++) {
+      const light = 1 - cover * (0.64 - (i < count / 2 ? 0.32 : 0.06) * opening);
+      colors.push(light, light, light + 0.045 * cover);
+    }
     row += 1;
   }
-  uvs.length = 0;
-  const ribbonStride = innerMm === 0 ? 2 : 4;
-  let ribbonTravel = 0;
-  for (let i = 0; i < row; i += 1) {
-    if (i > 0) {
-      const prev = (i - 1) * ribbonStride;
-      const cur = i * ribbonStride;
-      ribbonTravel +=
-        (meshDistance(positions, prev, cur) + meshDistance(positions, prev + ribbonStride - 1, cur + ribbonStride - 1)) * 0.5;
-    }
-    const v = ribbonTravel / 6;
-    const base = i * ribbonStride;
-    if (innerMm === 0) {
-      const across = Math.max(0.2, meshDistance(positions, base, base + 1) / 6);
-      uvs.push(0, v, across, v);
-    } else {
-      const across = Math.max(0.2, meshDistance(positions, base, base + 3) / 6);
-      uvs.push(0, v, across * 0.35, v, across * 0.65, v, across, v);
-    }
-  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setAttribute("uv2", new THREE.Float32BufferAttribute(uvs, 2));
   const indices: number[] = [];
@@ -192,7 +174,7 @@ function stripGeometry(
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
-  const start = sMm - 36_000;
+  const start = sMm - 112_000;
   const end = sMm + aheadMm;
   const stations = roadStations(world, start, end, stepMm, Math.min(stepMm, 400));
 
@@ -268,20 +250,20 @@ function cliffGeometry(world: WorldView, sMm: number, phone: boolean): THREE.Buf
   const uvs: number[] = [];
   const colors: number[] = [];
   const step = phone ? 2_500 : 1_500;
-  const start = Math.max(0, sMm - 28_000);
+  const start = Math.max(0, Math.floor((sMm - 112_000) / step) * step);
   const end = sMm + (phone ? 120_000 : 180_000);
   const stations = roadStations(world, start, end, step, phone ? 700 : 450);
   const wallOut = WALL_OUT_MM;
   const wallYs = WALL_Y_M;
   const dropOut = [60, 280, 620, 1_050, 1_700, 2_600, 3_800, 5_400, 7_600, 11_000];
-  const dropYs = [-0.12, -1.6, -4.8, -8.8, -13.2, -17.4, -21.2, -24.2, -26.4, -28.4];
-  const falls = coastalFallStations(sMm, phone);
+  const dropYs = [-0.12, -0.46, -1, -1.6, -2.2, -3.1, -4.5, -6.3, -8.5, -12];
+
   const stride = wallOut.length + 1 + dropOut.length;
   let row = 0;
   const pushVert = (x: number, y: number, z: number, u: number, v: number, shade: number) => {
     positions.push(x, y, z);
     uvs.push(u, v);
-    colors.push(shade, shade * 0.94, shade * 0.86);
+    colors.push(shade * 0.78, shade * 0.89, shade);
   };
   const wallV: number[] = [0];
   for (let i = 1; i < wallOut.length; i += 1) {
@@ -314,31 +296,36 @@ function cliffGeometry(world: WorldView, sMm: number, phone: boolean): THREE.Buf
       sample.halfWidthMm + 60 + dropOut[dropOut.length - 1]!,
       "drop",
     );
+    const houseStation = Math.floor(s / 12000) * 12000 + 6000;
+    const recess = villageAt(houseStation, frame.biome)
+      ? 4200 * (1 - THREE.MathUtils.smoothstep(Math.abs(s - houseStation), 2700, 5800)) : 0;
     const buttress = (fbm(s * 0.00011, 1.7, 3) - 0.42) * (phone ? 700 : 1_350);
-    const gully = falls.reduce((best, fallS) => Math.min(best, Math.abs(s - fallS)), 18_000);
-    const gullyCut = Math.max(0, 1 - gully / 7_500) * (phone ? 900 : 1_600);
+    const ridge = 0.36 + 0.15 * Math.sin(s / 33_000) + 0.07 * Math.sin(s / 9_700);
     const ledge = Math.sin(s * 0.00021) * 0.5 + 0.5;
     for (let i = 0; i < wallOut.length; i += 1) {
       const edge = i === 0;
       const heightT = i / Math.max(1, wallOut.length - 1);
-      const facet = edge ? 0 : (hashNoise(Math.floor(s / 4_200), i * 1.7) - 0.5) * (phone ? 0.22 : 0.42);
+      const fissure = fbm(s / 4_600 + heightT * 0.55, heightT * 2.8, 3);
+      const facet = edge ? 0 : (fissure - 0.5) * 2.2;
       const shelf = !edge && (i === 3 || i === 6) ? 420 + ledge * 280 : 0;
       const overhang = heightT > 0.72 ? 380 + ledge * 220 : 0;
       const out =
-        (wallOut[i]! + facet * 160 + buttress * (0.35 + heightT) + shelf + overhang - gullyCut * (0.4 + heightT)) *
+        (wallOut[i]! + facet * 1050 + buttress * (0.35 + heightT) + shelf + overhang) *
         wallScale;
-      const lat = meshLateralMm(world, s, frame.wallSide * (corridor + out), "cliff");
+      const lat = meshLateralMm(world, s, frame.wallSide * (corridor + out + (edge ? 0 : recess)), "cliff");
       const point = roadPoint(world, s, lat);
       const crestLift = i === wallOut.length - 1 ? (fbm(s * 0.00019, 4.2, 3) - 0.5) * 2.4 : 0;
-      const y = point.y + wallYs[i]! + facet * 0.45 + crestLift;
+      const y = point.y + wallYs[i]! * ridge + facet * 0.85 + crestLift + heightT ** 2 * buttress * 0.002;
       const strata = 0.78 + Math.sin(wallYs[i]! * 0.85 + s * 0.0004) * 0.08;
-      const shade = strata + hashNoise(s * 0.002, i) * 0.06 - (gullyCut > 400 ? 0.08 : 0);
-      pushVert(point.x, y, point.z, u, wallV[i]! / 6, shade);
+      const shade = strata + 0.25 + facet * 0.32 - (edge ? 0.33 : 0);
+      pushVert(point.x, y, point.z, u, wallV[i]! / 6 + facet * 0.04, shade);
+      const cover = THREE.MathUtils.smoothstep(heightT + fissure * 0.52, 0.64, 1.12);
+      for (let channel = 1; channel <= 3; channel++) colors[colors.length - channel]! *= 0.46 + 1.8 * cover;
     }
     const topJitter = (fbm(s * 0.00019, 4.2, 3) - 0.5) * 2.4;
     const backLat = meshLateralMm(world, s, frame.wallSide * (corridor + (9_800 + buttress * 0.4) * wallScale), "cliff");
     const back = roadPoint(world, s, backLat);
-    pushVert(back.x, back.y + 16.4 + topJitter, back.z, u, (wallV[wallV.length - 1]! + 1.2) / 6, 0.9);
+    pushVert(back.x, back.y + 16.4 * ridge + topJitter, back.z, u, (wallV[wallV.length - 1]! + 1.2) / 6, 0.9);
     for (let i = 0; i < dropOut.length; i += 1) {
       const edge = i === 0;
       const facet = edge ? 0 : (hashNoise(Math.floor(s / 3_600), i * 2.1) - 0.5) * (phone ? 0.2 : 0.38);
@@ -356,30 +343,7 @@ function cliffGeometry(world: WorldView, sMm: number, phone: boolean): THREE.Buf
     }
     row += 1;
   }
-  uvs.length = 0;
-  const wallCount = wallOut.length + 1;
-  const uAlong = Array.from({ length: stride }, () => 0);
-  for (let r = 0; r < row; r += 1) {
-    if (r > 0) {
-      for (let k = 0; k < stride; k += 1) {
-        uAlong[k] = (uAlong[k] ?? 0) + meshDistance(positions, (r - 1) * stride + k, r * stride + k);
-      }
-    }
-    let wallTravel = 0;
-    for (let k = 0; k < wallCount; k += 1) {
-      if (k > 0) {
-        wallTravel += meshDistance(positions, r * stride + k - 1, r * stride + k);
-      }
-      uvs.push((uAlong[k] ?? 0) / 6, wallTravel / 6);
-    }
-    let dropTravel = 0;
-    for (let k = 0; k < dropOut.length; k += 1) {
-      if (k > 0) {
-        dropTravel += meshDistance(positions, r * stride + wallCount + k - 1, r * stride + wallCount + k);
-      }
-      uvs.push((uAlong[wallCount + k] ?? 0) / 6, dropTravel / 6);
-    }
-  }
+  // Anchor cliff UVs to absolute road stations across rolling mesh rebuilds.
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
@@ -411,33 +375,6 @@ function cliffGeometry(world: WorldView, sMm: number, phone: boolean): THREE.Buf
   }
   geometry.setIndex(indices);
   return finishGeometry(geometry);
-}
-
-function makeGrassTexture(color: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.clearRect(0, 0, 64, 64);
-    ctx.fillStyle = `#${color.toString(16).padStart(6, "0")}`;
-    for (const blade of [
-      [10, 8, 18],
-      [22, 2, 28],
-      [34, 6, 40],
-      [46, 4, 52],
-      [28, 10, 36],
-    ] as const) {
-      ctx.beginPath();
-      ctx.moveTo(blade[0], 64);
-      ctx.quadraticCurveTo(blade[1], 30, blade[2], 4);
-      ctx.quadraticCurveTo(blade[0] + 6, 32, blade[0] + 4, 64);
-      ctx.fill();
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 function worldHeight(root: THREE.Object3D) {
@@ -491,52 +428,93 @@ type WheelRig = {
   front: boolean;
 };
 
-function buildBracken(source: THREE.Group) {
+export function buildDefender(source: THREE.Group) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   const model = cloneModel(source);
-  root.add(body);
-  const wheels: WheelRig[] = [];
-  const names = ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"] as const;
-  for (const name of names) {
-    const node = model.getObjectByName(name);
-    if (!node) {
-      continue;
+  // Clone only the affected shared finishes, leaving the source GLB untouched.
+  const finishes = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+  model.traverse(part => {
+    if (!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshStandardMaterial)) return;
+    const original = part.material;
+    const roof = original.name === "Roof_Color";
+    const bodyPaint = original.name === "BodyColour_Mat1";
+    const glass = original.name === "Glass_Y_Mat1";
+    const tyre = original.name === "RAM_1500TRX_2021_Wheel1A_3D_3DWheel2A_Material";
+    if (!roof && !bodyPaint && !glass && !tyre && original.name !== "BrakesColour_Mat1") return;
+    let paint = finishes.get(original);
+    if (!paint) {
+      paint = original.clone();
+      if (bodyPaint || roof) {
+        paint.color.setHex(roof ? 0x77472c : 0x414d35);
+        paint.roughness = roof ? 0.56 : 0.31;
+        paint.metalness = 0.12;
+        paint.envMapIntensity = roof ? 0.85 : 1.35;
+        if (paint instanceof THREE.MeshPhysicalMaterial) {
+          paint.clearcoat = roof ? 0.26 : 0.86;
+          paint.clearcoatRoughness = roof ? 0.32 : 0.14;
+        }
+      } else if (glass) {
+        paint.envMapIntensity = 1.6;
+        paint.roughness = 0.08;
+        paint.opacity = 0.34;
+      } else {
+        // This export packs extra texture data in the tyre and brake alpha.
+        paint.transparent = false;
+        paint.opacity = 1;
+        paint.depthWrite = true;
+        paint.roughness = tyre ? 0.88 : 0.42;
+        paint.metalness = tyre ? 0.02 : 0.45;
+      }
+      finishes.set(original, paint);
     }
-    const steer = new THREE.Group();
-    steer.position.copy(node.position);
-    node.position.set(0, 0, 0);
-    node.parent?.remove(node);
-    steer.add(node);
-    root.add(steer);
-    wheels.push({
-      node,
-      steer,
-      restY: steer.position.y,
-      front: name === "Wheel_FL" || name === "Wheel_FR",
-    });
+    part.material = paint;
+  });
+  root.add(body);
+  body.add(model);
+  // The supplied GLB faces +Z but its origin is offset from the footprint.
+  const bounds = new THREE.Box3().setFromObject(model, true);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const scale = Math.min(EXPEDITION_4X4.widthMm / size.x, EXPEDITION_4X4.lengthMm / size.z) / 1000;
+  model.scale.setScalar(scale);
+  model.position.set(-center.x, -bounds.min.y, -center.z).multiplyScalar(scale);
+  root.updateMatrixWorld(true);
+
+  const wheels: WheelRig[] = [];
+  for (const axle of ["Front", "Rear"]) {
+    for (const side of ["L", "R"]) {
+      const name = `3DWheel_${axle}_${side}`;
+      const assembly = model.getObjectByName(name);
+      if (!assembly) throw new Error(`TORQ-90 missing ${name}`);
+      // Wheel groups have transformed parents and off-centre origins. Preserve
+      // their world transforms while pivoting about the actual tyre centre.
+      const tyre = new THREE.Box3().setFromObject(assembly, true);
+      const steer = new THREE.Group();
+      tyre.getCenter(steer.position);
+      const node = new THREE.Group();
+      root.add(steer);
+      steer.add(node);
+      node.attach(assembly);
+      for (const part of [...assembly.children]) {
+        if (part.name.startsWith("DefenderBrake")) steer.attach(part);
+      }
+      wheels.push({ node, steer, restY: steer.position.y, front: axle === "Front" });
+    }
   }
-  const bodyNode = model.getObjectByName("Bracken_Body");
-  const spare = model.getObjectByName("Spare");
-  if (bodyNode) {
-    body.add(bodyNode);
-  }
-  if (spare) {
-    body.add(spare);
-  }
-  return { root, body, wheels };
+  return { root, body, wheels, dispose: () => finishes.forEach(paint => paint.dispose()) };
 }
 
 function qualityFor(width: number, height: number) {
   const phone = Math.min(width, height) <= 500 || width <= 430;
   return {
     phone,
-    dprCap: phone ? 0.55 : 1.6,
+    dprCap: phone ? 1 : 1.5,
     shadows: !phone,
-    shadowSize: phone ? 512 : 2048,
+    shadowSize: phone ? 512 : 1024,
     pineBudget: phone ? 16 : 48,
-    grassCount: 0,
-    peakCount: phone ? 2 : 6,
+
+
   };
 }
 
@@ -566,19 +544,24 @@ function shoulderLateral(world: WorldView, sMm: number, lateralMm: number) {
 export async function createRenderer(canvas: HTMLCanvasElement): Promise<RendererHandle> {
   const parent = canvas.parentElement;
   let quality = qualityFor(parent?.clientWidth ?? 390, parent?.clientHeight ?? 640);
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: !quality.phone,
-    alpha: false,
-    preserveDrawingBuffer: true,
-  });
+  const options = { canvas, antialias: false, alpha: false };
+  const renderer = "gpu" in navigator && navigator.gpu
+    ? new (await import("three/webgpu")).WebGPURenderer(options)
+    : new THREE.WebGLRenderer(options);
+  // Three can choose its WebGL2 backend during init even when navigator.gpu exists.
+  if (!(renderer instanceof THREE.WebGLRenderer)) await renderer.init();
+  const legacy = renderer instanceof THREE.WebGLRenderer ? renderer : undefined;
+  canvas.dataset.backend = renderer.coordinateSystem === THREE.WebGPUCoordinateSystem ? "webgpu" : "webgl2";
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.dprCap));
   renderer.shadowMap.enabled = quality.shadows;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = EXPOSURE;
 
-  const assets: GameAssets = await loadGameAssets(renderer);
+  const assets: GameAssets = await loadGameAssets(renderer).catch((error) => {
+    renderer.dispose();
+    throw error;
+  });
   const lookFx = createDriveLook({
     renderer,
     phone: quality.phone,
@@ -591,15 +574,19 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   lookFx.applyObject(assets.pineSnow, "foliage");
   lookFx.applyObject(assets.boulder, "rock");
   lookFx.applyObject(assets.rocks, "rock");
-  lookFx.applyObject(assets.peak, "rock");
-  lookFx.applyObject(assets.traffic, "paint");
-  lookFx.applyObject(assets.bracken, "car");
-  renderer.shadowMap.type = quality.phone ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+
+
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xe7d3b4, 90, 520);
+  const panorama = assets.sky ?? passLight();
+  scene.environment = panorama;
+  scene.environmentIntensity = 0.68;
+  scene.backgroundIntensity = 0.78;
+  scene.background = panorama;
+
   const camera = new THREE.PerspectiveCamera(52, 1, 0.12, 1_400);
 
-  const hemi = new THREE.HemisphereLight(0xfff1dc, 0x6d7a58, 0.78);
+  const hemi = new THREE.HemisphereLight(0xdceeff, 0x948673, 1.48);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffd2a1, 2.15);
   sun.castShadow = quality.shadows;
@@ -612,7 +599,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   sun.shadow.camera.bottom = fittedShadows ? -16 : -28;
   sun.shadow.bias = fittedShadows ? -0.00035 : -0.0008;
   sun.shadow.normalBias = fittedShadows ? 0.028 : 0.02;
-  const maxShadow = renderer.capabilities.maxTextureSize;
+  const maxShadow = legacy?.capabilities.maxTextureSize ?? 2048;
   const shadowSize = fittedShadows
     ? Math.min(quality.shadowSize, maxShadow >= 2048 ? quality.shadowSize : 1024)
     : quality.phone
@@ -622,29 +609,45 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   scene.add(sun);
   scene.add(sun.target);
 
-  const skyMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      top: { value: new THREE.Color(0x8eafc4) },
-      horizon: { value: new THREE.Color(0xf0c49a) },
-    },
-    vertexShader:
-      "varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader:
-      "varying vec3 vPos; uniform vec3 top; uniform vec3 horizon; void main(){ float h = normalize(vPos).y; float t = smoothstep(-0.04, 0.48, h); gl_FragColor = vec4(mix(horizon, top, t), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
-  });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(980, 24, 16), skyMat);
-  scene.add(sky);
 
-  const vehicle = buildBracken(assets.bracken);
-  lookFx.applyObject(vehicle.root, "car");
+  const vehicle = buildDefender(assets.defender);
   scene.add(vehicle.root);
+  vehicle.root.traverse(node => node.layers.enable(1));
+  const tailLight = new THREE.PointLight(0xff4731, 0, 4.4, 2);
+  tailLight.position.set(0,0.66,-2.26);
+  vehicle.root.add(tailLight);
+  hemi.layers.enable(1);
+  sun.layers.enable(1);
+  // Soft occlusion at the tyres, also present on phones without shadow maps.
+  const shade = document.createElement("canvas");
+  shade.width = shade.height = 64;
+  const ink = shade.getContext("2d")!;
+  const fade = ink.createRadialGradient(32, 32, 8, 32, 32, 32);
+  fade.addColorStop(0, "#0b0d11c8");
+  fade.addColorStop(0.6, "#0b0d1177");
+  fade.addColorStop(1, "#0b0d1100");
+  ink.fillStyle = fade;
+  ink.fillRect(0, 0, 64, 64);
+  for (const x of [14, 50]) {
+    for (const y of [17, 47]) {
+      const tyre = ink.createRadialGradient(x, y, 1, x, y, 10);
+      tyre.addColorStop(0, "#090c10ef");
+      tyre.addColorStop(1, "#090c1000");
+      ink.fillStyle = tyre;
+      ink.fillRect(x - 10, y - 10, 20, 20);
+    }
+  }
+  const shadeMap = new THREE.CanvasTexture(shade);
+  const contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 5.4),
+    new THREE.MeshBasicMaterial({ map: shadeMap, transparent: true, depthWrite: false }));
+  contactShadow.position.y = 0.095;
+  contactShadow.renderOrder = 4;
+  vehicle.root.add(contactShadow);
 
   const roadMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
     map: assets.asphalt,
-    color: 0xcfc4b2,
+    color: 0xb8bec4,
     roughness: 0.92,
     metalness: 0.02,
     side: THREE.DoubleSide,
@@ -661,8 +664,10 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     polygonOffsetUnits: 1,
   });
   const lineMat = new THREE.MeshStandardMaterial({
-    color: 0xfcf8ee,
-    roughness: 0.7,
+    vertexColors: true,
+    color: 0xe9e4ce,
+    roughness: 0.86,
+    side: THREE.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -672,9 +677,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   lookFx.applyMaterial(lineMat, "plain");
   const road = new THREE.Mesh(new THREE.BufferGeometry(), roadMat);
   const shoulder = new THREE.Mesh(new THREE.BufferGeometry(), shoulderMat);
+  const edges = new THREE.Mesh(new THREE.BufferGeometry(), lineMat);
+  scene.add(edges);
   const centre = new THREE.Mesh(new THREE.BufferGeometry(), lineMat);
   const cliffMaps = makeCliffMaps(quality.phone ? 128 : 512);
-  const cliffAniso = renderer.capabilities.getMaxAnisotropy();
+  const cliffAniso = renderer instanceof THREE.WebGLRenderer ? renderer.capabilities.getMaxAnisotropy() : renderer.getMaxAnisotropy();
   cliffMaps.map.anisotropy = cliffAniso;
   cliffMaps.normalMap.anisotropy = cliffAniso;
   cliffMaps.roughnessMap.anisotropy = cliffAniso;
@@ -700,35 +707,27 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   cliffMat.aoMapIntensity = 0.85;
   const cliff = new THREE.Mesh(new THREE.BufferGeometry(), cliffMat);
   cliff.visible = true;
-  cliff.castShadow = quality.shadows;
+  // A cliff larger than the shadow frustum leaves a hard seam across the road.
+  cliff.castShadow = false;
   road.receiveShadow = true;
   shoulder.receiveShadow = true;
   cliff.receiveShadow = true;
   scene.add(shoulder, road, centre, cliff);
 
-  const coast = createCoastScene(scene, quality.phone, renderer);
-  const trafficGroup = new THREE.Group();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const roadside = createRoadside(scene, quality.phone);
+  const winter = winterScene(scene, quality.phone, reduced, assets.mountains);
+  const pipeline = renderer instanceof THREE.WebGLRenderer || reduced ? null
+    : (await import("./speedPipeline")).speedPipeline(renderer, scene, camera);
+  const fog = new THREE.Fog(0xc5d7ed, 55, 200);
+  scene.fog = fog;
+  const dusk = new THREE.Color(0xffbc96), moon = new THREE.Color(0x87acfb);
+  const nightFog = new THREE.Color(0x162847), sunsetFog = new THREE.Color(0xd4a8ac);
+  const shadowBlue = new THREE.Color(0x526ea4);
+  let lensSpeed = 180, followLat = 0, baseFov = 52;
+  const fleet = trafficFleet(assets.traffic);
   const hazardGroup = new THREE.Group();
-  scene.add(trafficGroup, hazardGroup);
-
-  const grassTex = makeGrassTexture(0xb7c56a);
-  const grassMat = new THREE.MeshStandardMaterial({
-    map: grassTex,
-    transparent: true,
-    alphaTest: 0.35,
-    side: THREE.DoubleSide,
-    roughness: 1,
-  });
-  const grassGeo = new THREE.PlaneGeometry(0.42, 0.55);
-  grassGeo.translate(0, 0.28, 0);
-  ensureUv2(grassGeo);
-  lookFx.applyMaterial(grassMat, "foliage");
-  const grass = new THREE.InstancedMesh(grassGeo, grassMat, 160);
-  grass.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  grass.castShadow = false;
-  grass.receiveShadow = true;
-  grass.frustumCulled = true;
-  scene.add(grass);
+  scene.add(fleet.group, hazardGroup);
 
   const dummy = new THREE.Object3D();
   const instanceMatrix = new THREE.Matrix4();
@@ -746,22 +745,57 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const pineSnowScale = 15 / worldHeight(assets.pineSnow);
   const boulderScale = 1.7 / worldHeight(assets.boulder);
   const rocksScale = 1.1 / worldHeight(assets.rocks);
-  const peakScale = 34 / worldHeight(assets.peak);
-  const trafficBox = new THREE.Box3().setFromObject(assets.traffic);
-  const trafficSize = trafficBox.getSize(new THREE.Vector3());
   const pinePool = makePool(scene, assets.pine, 48, true);
   const pineSnowPool = makePool(scene, assets.pineSnow, 48, true);
   const boulderPool = makePool(scene, assets.boulder, 16, true);
   const rocksPool = makePool(scene, assets.rocks, 16, true);
-  const peakPool = makePool(scene, assets.peak, 8, false);
   const liveProps = new Map<string, LiveProp>();
   const drawnPropKeys = new Set<string>();
   let propsReady = false;
+  let currentWorld: WorldView | undefined;
+  let lastStation = 0;
+  let bodyRoll = 0;
+  let bodyPitch = 0;
+  let lastSpeed = 0;
+  const rockSize = new THREE.Box3().setFromObject(assets.boulder).getSize(new THREE.Vector3());
+  const fallStarts = new Map<number, number>();
+  const needles = new THREE.PlaneGeometry();
+  const trunk = new THREE.CylinderGeometry(0.055,0.15,1,10);
+  const bark = new THREE.MeshStandardMaterial({color:0x5d402c, roughness:0.96});
+  function firObstacle(width:number, depth:number, height:number) {
+    const tree = new THREE.Group();
+    const fir = fallenPine(assets.fir,width,depth,height);
+    fir.position.y = -height/2;
+    tree.add(fir);
+    const bole = new THREE.Mesh(trunk,bark);
+    bole.scale.y = width;
+    bole.rotation.z = Math.PI/2;
+    tree.add(bole);
+    for (let i=0;i<3;i++) {
+      const branch = new THREE.Mesh(needles,winter.needles);
+      branch.rotation.set(i*Math.PI/3,0,Math.PI/2);
+      branch.scale.set(depth,width,1);
+      branch.castShadow = true;
+      tree.add(branch);
+    }
+    tree.traverse(node => node.layers.enable(1));
+    return tree;
+  }
+  // Sample the banked road under each rear tyre, independently of suspension chatter.
+  const rearContacts = vehicle.wheels.filter(w => !w.front).map(() => new THREE.Object3D());
+  vehicle.root.add(...rearContacts);
+  const tracks = tyreTrails(scene, rearContacts);
+  const puddles = wetRoad(renderer, scene, quality.phone);
   let lastRoadKey = "";
   let steerVisual = 0;
   let lastFrame = performance.now();
   let frameMs = 16;
-  const trafficPool = new Map<number, THREE.Group>();
+  // A 268 m actor window spans at most three 128 m pass midpoints.
+  const treeSize = hazardDrawSize("tree", HAZARDS.tree.lengthMm, HAZARDS.tree.widthMm);
+  const fallenTrees = Array.from({ length: 3 }, () => firObstacle(treeSize.widthM, treeSize.lengthM, treeSize.heightM));
+  const fallenRocks = Array.from({ length: 3 }, () => cloneModel(assets.boulder));
+  hazardGroup.add(...fallenTrees, ...fallenRocks);
+  let warm = false;
   const fogFar = 520;
 
   const writeInstance = (x: number, y: number, z: number, yaw: number, scale: number) => {
@@ -775,7 +809,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
 
   if (lookFx.level >= 1) {
     roadMat.map = lookFx.tarmac.map;
-    shoulderMat.map = lookFx.shoulder.map;
+    shoulderMat.map = null;
   }
   if (lookFx.level >= 2) {
     roadMat.normalMap = lookFx.tarmac.normalMap;
@@ -790,24 +824,24 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     roadMat.aoMap = lookFx.tarmac.aoMap;
     shoulderMat.aoMap = lookFx.shoulder.aoMap;
   }
-  coast.prime();
-  await renderer.compileAsync(scene, camera);
-  lookFx.render(scene, camera);
+
+  // The road and cliffs have no vertex buffers until the first simulated pose.
+  if (legacy) await legacy.compileAsync(scene, camera);
 
   return {
     resize(width, height) {
       quality = qualityFor(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.dprCap));
       renderer.shadowMap.enabled = quality.shadows;
-      renderer.shadowMap.type = quality.phone ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
       sun.castShadow = quality.shadows;
       renderer.setSize(width, height, false);
       camera.aspect = width / Math.max(height, 1);
       const landscape = width > height && height <= 430;
-      camera.fov = landscape ? 46 : camera.aspect < 0.85 ? 64 : 52;
+      baseFov = landscape ? 46 : camera.aspect < 0.85 ? 62 : 48;
+      camera.fov = baseFov;
       camera.updateProjectionMatrix();
       const nextShadow = lookFx.level >= 5
-        ? Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize >= 2048 ? quality.shadowSize : 1024)
+        ? Math.min(quality.shadowSize, maxShadow >= 2048 ? quality.shadowSize : 1024)
         : quality.phone
           ? 512
           : 1024;
@@ -815,51 +849,78 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       lookFx.setPhone(quality.phone);
       lookFx.resize(width, height);
     },
-    render(state, pose, world, visual) {
+    render(state, pose, world, visual, motion) {
+      if (world !== currentWorld || pose.sMm < lastStation - 1_000) {
+        currentWorld = world;
+        tracks.reset();
+        fleet.reset();
+        fallStarts.clear();
+        liveProps.clear();
+        propsReady = false;
+        lastRoadKey = "";
+        steerVisual = bodyRoll = bodyPitch = 0;
+        lensSpeed = lastSpeed = pose.speedMmPerTick;
+        followLat = pose.lateralMm;
+      }
+      lastStation = pose.sMm;
       const now = performance.now();
       frameMs = now - lastFrame;
       lastFrame = now;
       const car = roadPoint(world, pose.sMm, pose.lateralMm);
-      const look = BIOME_LOOK[car.biome] ?? BIOME_LOOK.highlands;
+      const { snow, sunset, night } = winterAt(pose.sMm);
+      const credited = state.vehicle.highWaterMm;
+      const creditOriginM = (state.vehicle.sMm - credited) / 1000;
+      const packed = THREE.MathUtils.smoothstep(credited / 1000, SNOWLINE_M, SNOWLINE_M + 14);
       const ahead = roadPoint(world, pose.sMm + 4_000, pose.lateralMm);
       const behind = roadPoint(world, pose.sMm - 3_000, pose.lateralMm);
       const pitch = Math.atan2(ahead.y - behind.y, 7);
       const headingNorm = Math.max(-1, Math.min(1, pose.headingMilliDeg / 12_000));
       const targetSteer = ((visual?.steer ?? 0) / 100) * 0.31;
-      steerVisual += (targetSteer - steerVisual) * 0.16;
-      const spin = pose.sMm / 1000 / BRACKEN_VISUAL.wheelRadiusM;
+      const dt = Math.min(0.1, frameMs * 0.001);
+      const damping = 1 - Math.exp(-9 * dt);
+      steerVisual += (targetSteer - steerVisual) * (1 - Math.exp(-14 * dt));
       const speedNorm = Math.min(1, pose.speedMmPerTick / 417);
 
       vehicle.root.position.set(car.x, car.y, car.z);
-      vehicle.root.rotation.set(0, car.heading + (pose.headingMilliDeg / 1000) * (Math.PI / 180), 0);
-      vehicle.body.position.y = pose.suspensionMm / 1000;
-      vehicle.body.rotation.x = pitch;
-      vehicle.body.rotation.z = headingNorm * 0.1 * (0.55 + 0.45 * speedNorm) + car.bank * 0.4;
+      vehicle.root.rotation.set(0, car.heading - (pose.headingMilliDeg / 1000) * (Math.PI / 180), 0);
+      vehicle.body.position.y = 0.055 + pose.suspensionMm / 1000;
+      const deceleration = (lastSpeed - pose.speedMmPerTick) / Math.max(1, dt * 60);
+      lastSpeed = pose.speedMmPerTick;
+      bodyPitch += (THREE.MathUtils.clamp(deceleration * 0.005, -0.025, 0.065) - bodyPitch) * damping;
+      vehicle.body.rotation.x = -pitch + bodyPitch;
+      contactShadow.rotation.x = -Math.PI / 2 - pitch;
+      const bendLoad = THREE.MathUtils.clamp(car.curvatureMilliDegPerM / 520, -1, 1) * speedNorm ** 2;
+      const rollTarget = -headingNorm * 0.08 - bendLoad * 0.045 + car.bank * 0.4;
+      bodyRoll += (rollTarget - bodyRoll) * damping;
+      vehicle.body.rotation.z = bodyRoll;
 
+      let rearIndex = 0;
       for (const wheel of vehicle.wheels) {
         const localZ = wheel.steer.position.z;
         const localX = wheel.steer.position.x;
-        const contact = roadPoint(world, pose.sMm + localZ * 1000, pose.lateralMm + localX * 1000);
+        const contact = roadPoint(world, pose.sMm + localZ * 1000, pose.lateralMm - localX * 1000);
         const travel = contact.y - car.y;
+        if (!wheel.front) rearContacts[rearIndex++]!.position.set(localX, travel, localZ);
         const chatter =
           state.surface === "tarmac" ? 0 : Math.sin(pose.sMm / 380 + localX * 4) * (state.surface === "ice" ? 0.012 : 0.028);
-        wheel.steer.position.y = wheel.restY + travel + chatter;
-        wheel.steer.rotation.y = wheel.front ? steerVisual : 0;
-        wheel.node.rotation.x = spin;
+        wheel.steer.position.y = wheel.restY + 0.055 + travel + chatter;
+        wheel.steer.rotation.y = wheel.front ? -steerVisual + bendLoad * 0.022 : 0;
+        wheel.node.rotation.x = pose.sMm / 1000 / wheel.restY;
       }
 
-      const lookBase = camera.aspect > 1.35 ? 18_000 : camera.aspect < 0.85 ? 12_000 : 16_000;
+      lensSpeed += (pose.speedMmPerTick - lensSpeed) * (1 - Math.exp(-4 * dt));
+      followLat += (pose.lateralMm - followLat) * (1 - Math.exp(-8 * dt));
+      const lens = speedLens(lensSpeed, reduced);
+      camera.fov = baseFov + lens.fovBoost;
       const aheadCurve = world.sampleRoad(pose.sMm + 6_000).curvatureMilliDegPerM;
-      const lookAhead = lookAheadMm(aheadCurve, lookBase);
-      const inside = aheadCurve >= 0 ? -1 : 1;
-      const bendBias = Math.min(2_400, Math.abs(aheadCurve) * 2.4);
-      const aim = roadPoint(world, pose.sMm + lookAhead, pose.lateralMm + inside * bendBias);
+      const aim = roadPoint(world, pose.sMm + 16_000, followLat * 0.68);
       window.__torqRoadDebug = {
         sMm: pose.sMm,
         wallSide: car.wallSide,
         seaSide: car.seaSide,
         heading: car.heading,
         curvature: car.curvatureMilliDegPerM,
+        fov: camera.fov, blur: lens.blur, snow, night,
       };
       window.__torqCarScreen = placeChaseCamera(
         {
@@ -867,12 +928,26 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           car: { x: car.x, y: car.y, z: car.z, heading: car.heading },
           headingNorm,
           crashed: state.vehicle.crashed,
-          lookPoint: { x: aim.x, y: car.y + 0.55, z: aim.z },
-          follow: roadChaseFollow(world, pose.sMm, pose.lateralMm, aheadCurve),
+          lookPoint: { x: aim.x, y: aim.y + 0.55, z: aim.z },
+          driveLens: true,
+          follow: roadChaseFollow(world, pose.sMm, followLat, aheadCurve),
         },
       );
+      if (motion?.preview) {
+        previewOrbit(camera, car, motion.preview);
+        window.__torqCarScreen = projectCarBox(camera, car);
+      }
+      if (motion?.crashSeconds) {
+        const impact = impactMotion(motion.crashSeconds);
+        const side = Math.sign(pose.lateralMm) || 1;
+        vehicle.root.translateZ(-impact.recoil);
+        vehicle.root.rotation.y += side * impact.yaw;
+        vehicle.body.rotation.x += impact.pitch;
+        vehicle.body.rotation.z += side * impact.roll;
+        camera.position.y += impact.shake;
+      }
       const sunAz = (SUN_AZIMUTH_DEG * Math.PI) / 180;
-      const sunEl = (SUN_ELEVATION_DEG * Math.PI) / 180;
+      const sunEl = (SUN_ELEVATION_DEG - sunset * 14 + night * 18) * Math.PI / 180;
       const sunRadius = 36;
       sun.position.set(
         car.x + Math.cos(sunEl) * Math.sin(sunAz) * sunRadius,
@@ -887,23 +962,32 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         Math.sin(sunEl),
         Math.cos(sunEl) * Math.cos(sunAz),
       ).normalize();
-      sky.position.set(car.x, car.y, car.z);
-      const skyTop = skyMat.uniforms.top;
-      const skyHorizon = skyMat.uniforms.horizon;
-      if (skyTop && skyHorizon) {
-        skyTop.value.setHex(car.biome === "alpine" ? 0xc5d7e4 : 0x8eafc4);
-        skyHorizon.value.setHex(look.fog);
+
+      fog.color.setHex(0xc8d9e8).lerp(sunsetFog, sunset).lerp(nightFog, night);
+      fog.near = 42 - 19 * snow;
+      fog.far = (quality.phone ? 158 : 206) - 54 * snow;
+      lookFx.setFog(fog.color.getHex(), FOG_DENSITY * (1 + snow));
+      scene.backgroundIntensity = 0.83 - sunset * 0.32 - night * 0.49;
+      scene.environmentIntensity = 0.95 - sunset * 0.18 - night * 0.38;
+      hemi.color.setHex(0xdceaff).lerp(shadowBlue, night);
+      hemi.groundColor.setHex(0xb2c5da).lerp(nightFog, night);
+      hemi.intensity = 1.25 - 0.37 * night;
+      tailLight.intensity = night * 0.74 + Math.min(1,Math.max(0,deceleration / 6)) * 1.5;
+      sun.color.setHex(0xffe0bb).lerp(dusk, sunset).lerp(moon, night);
+      sun.intensity = 2.04 - 0.38 * sunset - 1.12 * night;
+      roadside.update(world, pose.sMm);
+      winter.update(world, pose.sMm, camera, car, dt, speedNorm);
+
+      tracks.update(pose.sMm, packed);
+      const sprayCount = winter.tyreSpray(rearContacts, camera, pose.sMm, speedNorm, packed);
+      if (window.__torqRoadDebug) {
+        window.__torqRoadDebug.tracks = tracks.mesh.visible;
+        window.__torqRoadDebug.spray = sprayCount;
       }
 
-      scene.fog = new THREE.Fog(look.fog, car.biome === "alpine" ? 110 : 96, car.biome === "pine" ? 460 : 540);
-      lookFx.setFog(look.fog, FOG_DENSITY);
-      renderer.setClearColor(look.sky);
-      hemi.color.setHex(car.biome === "alpine" ? 0xeaf3f8 : 0xfff1dc);
-      coast.update(world, pose.sMm, now / 1000, camera, renderer);
-
       const half = Math.round(car.halfWidthM * 1000);
-      const rebuildMm = Math.abs(car.curvatureMilliDegPerM) > 400 ? 2_000 : 6_000;
-      const roadKey = `${Math.floor(pose.sMm / rebuildMm)}:${half}:${car.surface}:${car.biome}:${car.wallSide}`;
+      const station = Math.floor(pose.sMm / 12_000) * 12_000;
+      const roadKey = `${station}:${half}:${car.biome}:${car.wallSide}`;
       if (roadKey !== lastRoadKey) {
         lastRoadKey = roadKey;
         road.geometry.dispose();
@@ -912,12 +996,13 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         const stepMm = quality.phone ? 2_000 : 1_000;
         const aheadMm = quality.phone ? 130_000 : 180_000;
         const corridor = half + BIOMES[car.biome].corridorExtraMm;
-        road.geometry = ribbonGeometry(world, pose.sMm, 0, half, 0.055, stepMm, aheadMm);
+        road.geometry = ribbonGeometry(world, station, 0, half, 0.055, 500, aheadMm);
+        puddles.rebuild(road.geometry, creditOriginM);
         const wallShoulder = stripGeometry(
           world,
           pose.sMm,
-          (sample) => sample.wallSide * (sample.halfWidthMm + 40),
-          (sample) => sample.wallSide * (corridor - 40),
+          (sample) => sample.wallSide * (sample.halfWidthMm - 20),
+          (sample) => sample.wallSide * (corridor + 550),
           0.02,
           stepMm,
           aheadMm,
@@ -934,42 +1019,17 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         shoulder.geometry = mergeStrips(wallShoulder, seaLip);
         wallShoulder.dispose();
         seaLip.dispose();
-        centre.geometry = ribbonGeometry(world, pose.sMm, 0, 90, 0.07, stepMm, aheadMm);
+        edges.geometry.dispose();
+        edges.geometry = ribbonGeometry(world, station, half - 295, half - 190, 0.068, 1000, aheadMm);
+        centre.geometry = ribbonGeometry(world, station, 0, 65, 0.07, 500, aheadMm);
         cliff.geometry.dispose();
         cliff.geometry = cliffGeometry(world, pose.sMm, quality.phone);
-        cliffMat.color.setHex(car.biome === "alpine" ? 0xd5dee4 : 0xffffff);
+        cliffMat.color.setHex(0xd8e6fb);
       }
-      const roadMaps = roadMapsFor(lookFx, car.surface, look.snowRoad);
-      if (lookFx.level >= 1) {
-        roadMat.map = roadMaps.map;
-        shoulderMat.map = lookFx.shoulder.map;
-      } else {
-        roadMat.map = look.snowRoad || car.surface === "ice" ? assets.snow : assets.asphalt;
-      }
-      cliffMat.map = cliffMaps.map;
-      if (lookFx.level >= 2) {
-        roadMat.normalMap = roadMaps.normalMap;
-        shoulderMat.normalMap = lookFx.shoulder.normalMap;
-        cliffMat.normalMap = cliffMaps.normalMap;
-        cliffMat.normalScale.set(1.15, 1.15);
-      }
-      if (lookFx.level >= 3) {
-        cliffMat.roughnessMap = cliffMaps.roughnessMap;
-      }
-      if (lookFx.level >= 4) {
-        cliffMat.aoMap = cliffMaps.aoMap;
-      }
-      if (lookFx.level >= 3) {
-        roadMat.roughnessMap = roadMaps.roughnessMap;
-        roadMat.metalnessMap = roadMaps.metalnessMap;
-        shoulderMat.roughnessMap = lookFx.shoulder.roughnessMap;
-      }
-      if (lookFx.level >= 4) {
-        roadMat.aoMap = roadMaps.aoMap;
-        shoulderMat.aoMap = lookFx.shoulder.aoMap;
-      }
-        roadMat.color.setHex(car.surface === "mud" ? 0x8a7058 : car.surface === "gravel" ? 0xcbb79a : 0xd2c8b8);
-      shoulderMat.color.setHex(car.biome === "alpine" ? 0xd9e4ea : car.biome === "rocky" ? 0x8d8478 : 0xb7a48a);
+
+      shoulderMat.color.setHex(0xdcdeeb);
+      roadMat.color.setScalar(0.5);
+      roadMat.roughness = 0.72 + 0.24 * snow;
 
       const camPos = camera.position;
       for (const chunk of world.chunksAround(pose.sMm, 50_000, 180_000)) {
@@ -981,7 +1041,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           const lat = shoulderLateral(world, prop.sMm, prop.lateralMm);
           const point = roadPoint(world, prop.sMm, lat);
           const dist = Math.hypot(point.x - camPos.x, point.y - camPos.y, point.z - camPos.z);
-          if (propsReady && dist < fogFar * 0.92 && prop.sMm > pose.sMm - 8_000) {
+          if (propsReady && dist < fogFar * 0.15 && prop.sMm > pose.sMm - 8_000) {
             continue;
           }
           liveProps.set(key, {
@@ -1015,25 +1075,40 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         const projected = new THREE.Vector3(point.x, point.y + 2, point.z).project(camera);
         return projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 1.2 && Math.abs(projected.y) < 1.2;
       };
+      const visible = new Set([...liveProps.values()].filter(propInView));
       const rankedProps = [...liveProps.values()].sort((a, b) => {
-        const aKeep = drawnPropKeys.has(a.key) && propInView(a) ? 0 : 1;
-        const bKeep = drawnPropKeys.has(b.key) && propInView(b) ? 0 : 1;
+        const aKeep = drawnPropKeys.has(a.key) && visible.has(a) ? 0 : 1;
+        const bKeep = drawnPropKeys.has(b.key) && visible.has(b) ? 0 : 1;
         if (aKeep !== bKeep) {
           return aKeep - bKeep;
         }
-        const aView = propInView(a) ? 0 : 1;
-        const bView = propInView(b) ? 0 : 1;
+        const aView = visible.has(a) ? 0 : 1;
+        const bView = visible.has(b) ? 0 : 1;
         if (aView !== bView) {
           return aView - bView;
         }
         return Math.abs(a.sMm - pose.sMm) - Math.abs(b.sMm - pose.sMm);
       });
+      // Keep a continuous mix of young growth and mature pines between hamlets.
+      // Each clump is anchored to its own route station, not to the camera.
+      const spacing = 5400;
+      const first = Math.floor((pose.sMm - (16000 + 69000 * (motion?.preview ?? 0))) / spacing);
+      for (let i = 0; i < (quality.phone ? 25 : 40); i++) {
+        const index = first + i;
+        const s = index * spacing + hashNoise(index, 6) * 3600;
+        const frame = roadPoint(world, s, 0);
+        if ((s >= 200000 && s <= 280000) || villageAt(s, frame.biome)) continue;
+        const point = roadPoint(world, s, frame.wallSide * (frame.corridorM * 1000 - 620 - hashNoise(index, 4) * 930));
+        const scale = pineSnowScale * (0.38 + hashNoise(index, 5) * 0.49);
+        pineSnowPool.set(snowPines++, writeInstance(point.x, point.y - 0.14, point.z, index * 2.4, scale));
+      }
       const nextDrawn = new Set<string>();
       for (const prop of rankedProps) {
+        if (prop.sMm > pose.sMm + (quality.phone ? 110_000 : 170_000)) continue;
         const point = roadPoint(world, prop.sMm, prop.lateralMm);
         if (prop.kind === "pine" && pines + snowPines < quality.pineBudget) {
           nextDrawn.add(prop.key);
-          if (point.biome === "alpine") {
+          if (point.biome === "alpine" || snow > hashNoise(prop.sMm, 6)) {
             pineSnowPool.set(
               snowPines,
               writeInstance(point.x, point.y, point.z, prop.sMm * 0.01, pineSnowScale * prop.scale),
@@ -1073,72 +1148,44 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       posts.count = postCount;
       posts.instanceMatrix.needsUpdate = true;
       posts.computeBoundingSphere();
-      for (let i = 0; i < quality.peakCount; i += 1) {
-        const point = roadPoint(world, pose.sMm + 220_000 + i * 28_000, car.wallSide * (90_000 + i * 10_000));
-        peakPool.set(i, writeInstance(point.x, point.y - 2, point.z, i * 0.4, peakScale * (0.9 + (i % 3) * 0.12)));
-      }
       pinePool.commit(pines);
       pineSnowPool.commit(snowPines);
       boulderPool.commit(boulders);
       rocksPool.commit(moss);
-      peakPool.commit(quality.peakCount);
-      grassMat.color.setHex(look.grass);
-      const grassCount = car.biome === "rocky" ? Math.floor(quality.grassCount * 0.35) : quality.grassCount;
-      grass.count = grassCount;
-      for (let i = 0; i < grassCount; i += 1) {
-        const s = pose.sMm - 10_000 + (i % 40) * 2_400;
-        const frame = roadPoint(world, s, 0);
-        const side = i % 2 === 0 ? frame.wallSide : frame.seaSide;
-        const lat = side * (half + 1_200 + (i % 5) * 280);
-        const point = roadPoint(world, s, lat);
-        dummy.position.set(point.x, point.y, point.z);
-        dummy.rotation.set(0, i * 0.7, 0);
-        dummy.scale.setScalar(0.9 + (i % 5) * 0.14);
-        dummy.updateMatrix();
-        grass.setMatrixAt(i, dummy.matrix);
-      }
-      grass.instanceMatrix.needsUpdate = true;
-      grass.computeBoundingSphere();
 
-      const seenTraffic = new Set<number>();
-      for (const actor of state.traffic) {
-        seenTraffic.add(actor.id);
-        let clone = trafficPool.get(actor.id);
-        if (!clone) {
-          clone = cloneModel(assets.traffic);
-          trafficPool.set(actor.id, clone);
-          trafficGroup.add(clone);
-        } else if (!clone.parent) {
-          trafficGroup.add(clone);
+      // Submit the actual shadow, reflection and colour variants once under the
+      // loading overlay. compileAsync alone misses the WebGPU post-process targets.
+      if (!warm) {
+        // The intro camera faces backwards. Bypass culling just for this draw,
+        // including small submeshes that might otherwise miss the mirror frustum.
+        const culled: THREE.Object3D[] = [];
+        for (const obj of [...fleet.group.children, ...hazardGroup.children]) {
+          obj.visible = true;
+          obj.position.set(car.x, car.y, car.z);
+          obj.traverse(node => {
+            if (node.frustumCulled) culled.push(node);
+            node.frustumCulled = false;
+          });
         }
+        puddles.reflect(camera, snow, packed);
+        if (pipeline) pipeline.render(0);
+        else lookFx.render(scene, camera, 0);
+        for (const node of culled) node.frustumCulled = true;
+        warm = true;
+      }
+      fleet.beginFrame();
+      window.__torqTraffic = state.traffic.map(actor => {
+        const car = fleet.take(actor.id, actor.kind);
         const point = roadPoint(world, actor.sMm, actor.lateralMm);
-        const fit = trafficFitScale(
-          { x: trafficSize.x, y: trafficSize.y, z: trafficSize.z },
-          actor.lengthMm,
-          actor.widthMm,
-        );
-        clone.position.set(point.x, point.y, point.z);
-        clone.rotation.y = point.heading + (actor.kind === "oncoming" ? Math.PI : 0);
-        clone.scale.set(fit.x, fit.y, fit.z);
+        car.position.set(point.x, point.y + 0.055, point.z);
+        car.rotation.y = point.heading + (actor.kind === "oncoming" ? Math.PI : 0);
+        return { id: actor.id, model: car.name, sMm: actor.sMm };
+      });
+      for (const obj of hazardGroup.children) obj.visible = false;
+      for (const id of fallStarts.keys()) {
+        if (!state.hazards.some(h => h.id === id)) fallStarts.delete(id);
       }
-      for (const [id, clone] of trafficPool) {
-        if (!seenTraffic.has(id)) {
-          trafficGroup.remove(clone);
-          trafficPool.delete(id);
-        }
-      }
-
-      for (const child of [...hazardGroup.children]) {
-        hazardGroup.remove(child);
-        const mesh = child as THREE.Mesh;
-        if (mesh.isMesh && mesh.userData.torqOwned) {
-          mesh.geometry.dispose();
-          const material = mesh.material;
-          if (!Array.isArray(material)) {
-            material.dispose();
-          }
-        }
-      }
+      let treeCount = 0, rockCount = 0;
       const drawnHazards: NonNullable<Window["__torqHazards"]> = [];
       for (const hazard of state.hazards) {
         if (hazard.kind !== "tree" && hazard.kind !== "rockfall" && hazard.kind !== "avalanche") {
@@ -1158,75 +1205,48 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         });
         const draw = hazardDrawSize(hazard.kind, hazard.lengthMm, hazard.widthMm);
         if (hazard.kind === "avalanche") {
-          const plume = new THREE.Mesh(
-            new THREE.BoxGeometry(draw.widthM, draw.heightM, draw.lengthM),
-            new THREE.MeshStandardMaterial({
-              color: 0xfcf8ee,
-              transparent: true,
-              opacity: hazard.active ? 0.28 : 0.16,
-              depthWrite: false,
-              side: THREE.DoubleSide,
-              forceSinglePass: true,
-            }),
-          );
-          plume.userData.torqOwned = true;
-          plume.position.set(point.x, point.y + draw.heightM * 0.5, point.z);
-          plume.rotation.y = point.heading;
-          const local = camera.position.clone().sub(plume.position);
-          local.applyAxisAngle(new THREE.Vector3(0, 1, 0), -point.heading);
-          const inside =
-            Math.abs(local.x) < draw.widthM * 0.5 + 0.4 &&
-            Math.abs(local.z) < draw.lengthM * 0.5 + 0.4 &&
-            camera.position.y < point.y + draw.heightM + 0.6;
-          if (inside) {
-            (plume.material as THREE.MeshStandardMaterial).opacity = 0.08;
-          }
-          hazardGroup.add(plume);
+          winter.plume(point, draw.widthM, draw.heightM * (hazard.active ? 1 : 0.57), draw.lengthM, camera);
         } else if (hazard.kind === "tree") {
-          const logRadius = draw.heightM * 0.5;
-          const log = new THREE.Mesh(
-            new THREE.CylinderGeometry(logRadius, logRadius * 0.86, draw.widthM, 8),
-            new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.92 }),
-          );
-          log.userData.torqOwned = true;
-          log.position.set(point.x, point.y + logRadius, point.z);
-          log.rotation.order = "ZYX";
-          log.rotation.z = Math.PI / 2;
-          log.rotation.y = point.heading;
-          hazardGroup.add(log);
-          const canopyR = Math.min(draw.lengthM * 0.22, draw.widthM * 0.12, logRadius * 0.72);
-          const canopy = new THREE.Mesh(
-            new THREE.SphereGeometry(canopyR, 7, 5),
-            new THREE.MeshStandardMaterial({ color: 0x3f5a32, roughness: 1 }),
-          );
-          canopy.userData.torqOwned = true;
-          const along = Math.max(0, draw.lengthM * 0.5 - canopyR);
-          canopy.position.set(
-            point.x + Math.sin(point.heading) * along,
-            point.y + logRadius + canopyR * 0.15,
-            point.z + Math.cos(point.heading) * along,
-          );
-          hazardGroup.add(canopy);
+          const tree = fallenTrees[treeCount++]!;
+          const side = hazard.lateralMm < 0 ? -1 : 1;
+          const distance = hazard.sMm - pose.sMm;
+          if (distance < 64_000 && !fallStarts.has(hazard.id)) fallStarts.set(hazard.id, state.tick);
+          const start = fallStarts.get(hazard.id);
+          const angle = distance < 9500 ? Math.PI / 2 : fallAngle(start === undefined ? 0 : (state.tick - start) / 102);
+          const root = roadPoint(world, hazard.sMm, hazard.lateralMm + side * draw.widthM * 500);
+          // Local +X points toward the valley. Rotate about the stump, not the crown.
+          tree.rotation.set(0, point.heading + (side > 0 ? Math.PI : 0), angle - Math.PI / 2, "YXZ");
+          tree.position.set(root.x, root.y + 0.36, root.z);
+          if (start !== undefined) {
+            winter.plume(point, draw.widthM, 1.5, draw.lengthM, camera, (state.tick - start - 82) / 46);
+          }
+          tree.translateX(-draw.widthM / 2);
+          tree.visible = true;
         } else {
-          const rock = new THREE.Mesh(
-            new THREE.DodecahedronGeometry(0.5, 0),
-            new THREE.MeshStandardMaterial({ color: 0x8a7d70, roughness: 1, flatShading: true }),
-          );
-          rock.userData.torqOwned = true;
-          rock.scale.set(draw.widthM, draw.heightM, draw.lengthM);
-          rock.position.set(point.x, point.y + draw.heightM * 0.45, point.z);
+          const rock = fallenRocks[rockCount++]!;
+          rock.scale.set(draw.widthM / rockSize.x, draw.heightM / rockSize.y, draw.lengthM / rockSize.z);
+          rock.position.set(point.x, point.y + 0.04, point.z);
           rock.rotation.y = point.heading;
-          hazardGroup.add(rock);
+          rock.visible = true;
         }
       }
       window.__torqHazards = drawnHazards;
 
-      lookFx.render(scene, camera);
+      // Reuse the main sun shadow for the reflection instead of redrawing it.
+      const shadowUpdates = sun.shadow.autoUpdate;
+      sun.shadow.autoUpdate = false;
+      try {
+        puddles.reflect(camera, snow, packed);
+      } finally {
+        sun.shadow.autoUpdate = shadowUpdates;
+      }
+      if (pipeline) pipeline.render(lens.blur);
+      else lookFx.render(scene, camera, lens.blur);
     },
     metrics() {
       return {
-        triangles: lookFx.info().triangles,
-        calls: lookFx.info().calls,
+        triangles: pipeline ? renderer.info.render.triangles : lookFx.info().triangles,
+        calls: pipeline && !(renderer instanceof THREE.WebGLRenderer) ? renderer.info.render.drawCalls : lookFx.info().calls,
         frameMs,
       };
     },
@@ -1243,20 +1263,32 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       cliffMaps.aoMap.dispose();
       roadMat.dispose();
       shoulderMat.dispose();
+      edges.geometry.dispose();
       lineMat.dispose();
-      coast.dispose();
-      sky.geometry.dispose();
-      skyMat.dispose();
-      grassGeo.dispose();
-      grassMat.dispose();
-      grassTex.dispose();
+      tracks.dispose();
+      puddles.dispose();
+      trunk.dispose();
+      bark.dispose();
+      needles.dispose();
+      roadside.dispose();
+      winter.dispose();
+      pipeline?.dispose();
+      panorama.dispose();
+      contactShadow.geometry.dispose();
+      contactShadow.material.dispose();
+      shadeMap.dispose();
+      sun.shadow.dispose();
+      vehicle.dispose();
+      tailLight.dispose();
       posts.dispose();
       postGeo.dispose();
       postMat.dispose();
       lookFx.dispose();
+      fleet.dispose();
       assets.dispose();
       renderer.dispose();
       delete window.__torqCarScreen;
+      delete window.__torqTraffic;
       delete window.__torqHazards;
     },
   };

@@ -3,9 +3,9 @@ import type { WorldView } from "@/contracts/sim";
 import { cameraLateralMm, wallFaceLateralMm } from "@/game/render/curveMesh";
 import { corridorLimitMm, roadPoint } from "@/game/render/roadFrame";
 
-const CAR_WIDTH_M = 1.558;
-const CAR_LENGTH_M = 3.58;
-const CAR_HEIGHT_M = 1.516;
+const CAR_WIDTH_M = 1.84;
+const CAR_LENGTH_M = 3.79;
+const CAR_HEIGHT_M = 1.97;
 
 export type CarScreenBox = {
   minX: number;
@@ -21,6 +21,7 @@ export type CarScreenBox = {
 export type ChaseCameraInput = {
   camera: THREE.PerspectiveCamera;
   car: { x: number; y: number; z: number; heading: number };
+  driveLens?: boolean;
   headingNorm: number;
   crashed: boolean;
   lookPoint: { x: number; y: number; z: number };
@@ -29,6 +30,25 @@ export type ChaseCameraInput = {
     place: (backM: number, sideM: number, heightM: number) => { x: number; y: number; z: number };
   };
 };
+
+// Start from the fitted chase pose so the last frame matches exactly on every aspect.
+export function previewOrbit(camera: THREE.PerspectiveCamera, car: ChaseCameraInput["car"] & { seaSide: number }, blend: number) {
+  const focus = new THREE.Vector3(car.x, car.y + 0.75, car.z);
+  const offset = camera.position.clone().sub(focus);
+  const target = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(offset.length()).add(camera.position);
+  const start = Math.atan2(offset.x, offset.z);
+  const end = car.heading - car.seaSide * 0.68;
+  const angle = start + Math.atan2(Math.sin(end - start), Math.cos(end - start)) * blend;
+  const radius = THREE.MathUtils.lerp(Math.hypot(offset.x, offset.z), Math.max(5, 4.15 / camera.aspect), blend);
+  const lift = THREE.MathUtils.lerp(offset.y, 0.74, blend) + Math.sin(Math.PI * blend) * 2.2;
+  camera.position.set(car.x + Math.sin(angle) * radius, focus.y + lift, car.z + Math.cos(angle) * radius);
+  camera.lookAt(target.lerp(focus, blend));
+  if (camera.view?.enabled) {
+    camera.view.offsetX *= 1 - blend;
+    camera.view.offsetY *= 1 - blend;
+    camera.updateProjectionMatrix();
+  }
+}
 
 function carCorners(car: ChaseCameraInput["car"]): THREE.Vector3[] {
   const halfW = CAR_WIDTH_M * 0.5;
@@ -119,19 +139,38 @@ function desiredDistance(camera: THREE.PerspectiveCamera): number {
 
 export function placeChaseCamera(input: ChaseCameraInput): CarScreenBox {
   const { camera, car, headingNorm, crashed, lookPoint, follow } = input;
+  camera.clearViewOffset();
+  // During a drive, keep a stable boom. Iterative per-frame refitting would
+  // cancel speed zoom and visibly step the horizon as the car corners.
+  if (input.driveLens && follow) {
+    const narrow = 1 - THREE.MathUtils.smoothstep(camera.aspect, 0.55, 1.55);
+    const back = 8.6 + narrow * 2.2 + (crashed ? 0.32 : 0);
+    const height = 3.25 + narrow * 0.92;
+    const eye = follow.place(back, 0, height);
+    camera.zoom = 1;
+    camera.position.set(eye.x, eye.y, eye.z);
+    camera.lookAt(car.x + (lookPoint.x - car.x) * 0.36,
+      car.y + 1.27 + (lookPoint.y - car.y - 0.55) * 0.36,
+      car.z + (lookPoint.z - car.z) * 0.36);
+    camera.setViewOffset(camera.aspect, 1, 0, 0.045 - narrow * 0.035, camera.aspect, 1);
+    return projectCarBox(camera, car);
+  }
   const landscape = camera.aspect > 1.35 && camera.fov <= 51;
   const portrait = camera.aspect < 0.85;
+  // Fit the taller hardtop with the lens rather than pulling back into a bend.
+  camera.zoom = landscape || portrait ? 1 : 0.87;
+  camera.updateProjectionMatrix();
   const camHeading = car.heading + headingNorm * 0.04;
   const rightX = -Math.cos(camHeading);
   const rightZ = Math.sin(camHeading);
-  let back = (landscape ? 8.1 : desiredDistance(camera) * 1.22) * (crashed ? 1.1 : 1);
-  let height = landscape ? 2.05 : portrait ? 5.1 : 5.35;
-  let side = landscape ? 0 : 0.42;
+  let back = (landscape ? 8.1 : desiredDistance(camera) * camera.zoom * 1.22) * (crashed ? 1.1 : 1);
+  let height = landscape ? 2.05 : portrait ? 3.55 : 2.15;
+  let side = 0;
   const tight = Math.abs(follow?.curvatureMilliDegPerM ?? 0) > 400;
   let lookBlend = landscape ? 0.08 : portrait ? 0.52 : 0.46;
   if (tight) lookBlend = Math.min(landscape ? 0.18 : 0.4, lookBlend + 0.06);
   const maxYLimit = landscape ? 0.69 : 0.8;
-  let lookY = landscape ? car.y + 1.02 : car.y + 0.72;
+  let lookY = car.y + (landscape ? 1.02 : 1.65);
   const desktopMaxY = landscape ? 0.69 : 0.76;
   const desktopMinY = landscape ? 0.23 : 0.5;
 
@@ -197,6 +236,12 @@ export function placeChaseCamera(input: ChaseCameraInput): CarScreenBox {
   }
 
   for (let i = 0; i < 20; i += 1) {
+    if (box.heightFrac > 0.305 && box.widthFrac > 0.158) {
+      back *= 1.025;
+      apply();
+      box = projectCarBox(camera, car);
+      continue;
+    }
     const tooLow = !box.fullyVisible;
     if (tooLow && lookBlend > 0.18) {
       lookBlend = Math.max(0.16, lookBlend - 0.04);
@@ -227,7 +272,7 @@ export function placeChaseCamera(input: ChaseCameraInput): CarScreenBox {
   }
   for (let i = 0; i < 8; i += 1) {
     if (!box.fullyVisible || box.maxY > maxYLimit) break;
-    if (box.widthFrac >= 0.16 && box.widthFrac <= 0.24) break;
+    if (box.widthFrac >= 0.15 && box.widthFrac <= 0.24) break;
     const previous = back;
     back *= box.widthFrac < 0.16 ? 0.97 : 1.03;
     apply();
@@ -241,5 +286,9 @@ export function placeChaseCamera(input: ChaseCameraInput): CarScreenBox {
     }
     box = next;
   }
-  return box;
+  // Shift the optical centre, not the vehicle or its collision bounds.
+  const centre = (box.minX + box.maxX) / 2;
+  const vertical = 0.795 - box.maxY;
+  camera.setViewOffset(camera.aspect, 1, (centre - 0.48) * camera.aspect, -vertical, camera.aspect, 1);
+  return projectCarBox(camera, car);
 }

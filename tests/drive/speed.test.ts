@@ -62,10 +62,8 @@ describe("gradual speed", () => {
     for (let i = 0; i < 2_400 && !state.vehicle.crashed; i += 1) {
       const beforeSurface = state.surface;
       const beforeSpeed = state.vehicle.speedMmPerTick;
-      const sample = world.sampleRoad(state.vehicle.sMm);
-      const curve = (sample.curvatureMilliDegPerM / 28) | 0;
       const centre = ((-state.vehicle.lateralMm / 16) | 0);
-      let steer = curve + centre;
+      let steer = centre;
       if (steer > 100) steer = 100;
       if (steer < -100) steer = -100;
       state = step(state, { steer, brake: 0 }, world);
@@ -88,9 +86,8 @@ describe("gradual speed", () => {
       if (Math.abs(target) > sample.halfWidthMm && target * sample.seaSide > 0) {
         target = sample.wallSide * (sample.halfWidthMm - 200);
       }
-      const curve = (sample.curvatureMilliDegPerM / 28) | 0;
       const centre = ((target - state.vehicle.lateralMm) / (warning ? 8 : 16)) | 0;
-      let steer = curve + centre + (((-state.vehicle.headingMilliDeg) / 30) | 0);
+      let steer = centre + (((-state.vehicle.headingMilliDeg) / 30) | 0);
       if (state.vehicle.lateralMm * sample.seaSide > sample.halfWidthMm - 1_400 && steer * sample.seaSide > 0) {
         steer = -sample.seaSide * 80;
       }

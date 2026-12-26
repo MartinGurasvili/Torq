@@ -5,13 +5,34 @@ test("drive loads Three, advances the pass, and keeps shop reachable", async ({ 
   await page.getByRole("button", { name: "Add to bag" }).click();
   await expect(page.getByRole("status")).toHaveText("Added to bag.");
 
+  const vehicles: string[] = [];
+  page.on("response", response => {
+    const path = new URL(response.url()).pathname;
+    if (/\/(TORQ-90|defender-90|bracken)\.glb$/i.test(path) && response.ok()) vehicles.push(path);
+  });
   await page.goto("/expedition");
   await expect(page.getByRole("heading", { name: "Expedition" })).toBeVisible();
-  await expect(page.getByRole("img", { name: /parked expedition 4x4/i })).toBeVisible();
+  await expect(page.locator('canvas[data-backend][aria-label="TORQ-90 on Alpine Pass"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Drive", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".expedition-hud")).toHaveCount(0);
+  const firstStation = await page.evaluate(() => window.__torqRoadDebug?.sMm ?? 0);
+  await expect.poll(() => page.evaluate(() => window.__torqRoadDebug?.sMm ?? 0)).toBeGreaterThan(firstStation);
+  const rejected: number[] = [];
+  page.on("response", (response) => {
+    if (response.url().includes("/chunks/") && !response.ok()) rejected.push(response.status());
+  });
   await page.getByRole("button", { name: "Drive" }).click();
-  await expect(page.locator(".expedition-load")).toBeVisible();
+  let station = firstStation;
+  for (const digit of ["3", "2", "1"]) {
+    await expect(page.locator(".expedition-count")).toHaveText(digit, { timeout: 10000 });
+    const current = await page.evaluate(() => window.__torqRoadDebug?.sMm ?? 0);
+    expect(current).toBeGreaterThan(station);
+    station = current;
+    await expect(page.locator(".expedition-hud")).toHaveCount(0);
+  }
   await expect(page.locator("canvas")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".expedition-hud")).toBeVisible({ timeout: 30_000 });
+  expect(vehicles).toEqual(["/game/TORQ-90.glb"]);
   await expect(page.getByRole("img", { name: /parked expedition 4x4/i })).toHaveCount(0);
   const desktop = (page.viewportSize()?.width ?? 0) >= 960;
   if (desktop) {
@@ -40,13 +61,11 @@ test("drive loads Three, advances the pass, and keeps shop reachable", async ({ 
   }
   await page.waitForTimeout(400);
 
-  const webgl = await canvas.evaluate((node) => {
-    const canvasNode = node as HTMLCanvasElement;
-    return Boolean(canvasNode.getContext("webgl") ?? canvasNode.getContext("webgl2"));
-  });
-  expect(webgl).toBe(true);
+  const backend = await canvas.getAttribute("data-backend");
+  expect(["webgpu", "webgl2"]).toContain(backend);
+  expect(await canvas.evaluate((node, api) => Boolean((node as HTMLCanvasElement).getContext(api!)), backend)).toBe(true);
 
-  await page.screenshot({ path: "/tmp/torq-shots/drive-chromium.png", fullPage: false });
+  await page.screenshot({ path: test.info().outputPath("drive.png"), fullPage: false });
 
   const finish = page.getByRole("button", { name: "Finish & claim" });
   if (await finish.isVisible()) {
@@ -55,6 +74,7 @@ test("drive loads Three, advances the pass, and keeps shop reachable", async ({ 
     await page.keyboard.press("f");
   }
   await expect(page.getByText(/Run result · Alpine Pass/)).toBeVisible({ timeout: 10_000 });
+  expect(rejected).toEqual([]);
   await page.locator(".expedition-result").getByRole("link", { name: "Shop" }).click();
   await expect(page.getByRole("heading", { name: "Shop" })).toBeVisible();
 });
