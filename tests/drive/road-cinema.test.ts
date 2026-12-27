@@ -13,6 +13,26 @@ it("locks road texture to route distance across moving windows", () => {
   }
 });
 
+it("keeps the centre-line gaps at the same stations across streamed windows", () => {
+  const world = createWorld(424242, "torq-sim-3");
+  for (const center of [3_400, 18_100]) {
+    const paint = ribbonGeometry(world, center, 0, 65, 0.07, 750, 30_000, 30_000, undefined, true);
+    const uv = paint.getAttribute("uv");
+    const index = paint.getIndex()!;
+    let length = 0;
+    for (let i = 0; i < index.count; i += 6) {
+      const start = uv.getY(index.getX(i)) * 6000;
+      const end = uv.getY(index.getX(i + 2)) * 6000;
+      const phase = THREE.MathUtils.euclideanModulo((start + end) / 2, 9000);
+      expect(phase).toBeLessThan(3000);
+      length += end - start;
+    }
+    expect(length).toBeGreaterThan(18_000);
+    expect(length).toBeLessThan(22_000);
+    paint.dispose();
+  }
+});
+
 import { previewOrbit, projectCarBox } from "@/game/render/chaseCamera";
 
 it("fits the TORQ-90 front bumper in portrait previews", () => {
@@ -37,7 +57,7 @@ it("orbits from a front quarter without crossing through the vehicle", () => {
   expect(camera.position.x).toBeLessThan(-1);
 });
 
-import { impactMotion, mirroredCamera, fallenPine } from "@/game/render/roadEffects";
+import { impactMotion, mirroredCamera, felledPine } from "@/game/render/roadEffects";
 
 it("recoils and settles after a hit", () => {
   expect(impactMotion(0).pitch).toBe(0);
@@ -55,14 +75,16 @@ it("reflects the eye and viewing direction through the local road plane", () => 
   expect(mirror.getWorldDirection(new THREE.Vector3()).y).toBeGreaterThan(0);
 });
 
-it("fits a rotated tree in the collision envelope", () => {
+it("fells a roadside pine from its stump without changing its proportions", () => {
   const source = new THREE.Group();
-  source.add(new THREE.Mesh(new THREE.BoxGeometry(2, 9, 3)));
-  const pine = fallenPine(source, 5.18, 2.68, 2.46);
-  const bounds = new THREE.Box3().setFromObject(pine);
+  const trunk = new THREE.Mesh(new THREE.BoxGeometry(2, 9, 3));
+  trunk.position.y = 3;
+  source.add(trunk);
+  const bounds = new THREE.Box3().setFromObject(felledPine(source, 12));
   expect(bounds.min.y).toBeCloseTo(0);
-  expect(bounds.max.x).toBeCloseTo(2.59);
-  expect(bounds.max.z).toBeCloseTo(1.34);
+  expect(bounds.max.y).toBeCloseTo(12);
+  expect(bounds.max.x).toBeCloseTo(4 / 3);
+  expect(bounds.max.z).toBeCloseTo(2);
 });
 
 import { fenceStation } from "@/game/render/coastScene";

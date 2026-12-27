@@ -1,7 +1,17 @@
 export const SIM_VERSION = "torq-sim-3";
-export const PATH_BUILD = "capo-verde-2";
+export const PATH_BUILD = "alpine-pass-5";
 // The curated drive shares a single centreline and scenery across preview and replay.
 export const CAPE_SEED = 710042;
+// The low 20 bits identify that survey. The bits above them vary its tunnels,
+// hazards and scenery, so every run differs but remains replayable from its seed.
+const PASS_SPAN = 0x100000;
+export const PASS_VARIATIONS = 4_096;
+export function isPassSeed(seed: number): boolean {
+  return (seed >>> 0) % PASS_SPAN === CAPE_SEED;
+}
+export function passSeed(variation: number): number {
+  return CAPE_SEED + (variation % PASS_VARIATIONS) * PASS_SPAN;
+}
 export const ROLL_IN_LIMIT_MM = 420_000;
 export const TICK_HZ = 60 as const;
 export const CHUNK_LENGTH_MM = 128_000 as const;
@@ -14,6 +24,12 @@ export const BRAKE_MIN = 0;
 export const BRAKE_MAX = 100;
 
 export const CHECKPOINT_MM = [500_000, 1_500_000, 3_000_000, 5_000_000, 10_000_000] as const;
+
+// A restart rolls in here and holds the first checkpoint's credit until control
+// is handed over. The run-up is clear of obstacles, traffic triggers and tunnels.
+export const RESTART_STATION_MM = 980_000;
+// Packed snow, and the grip lost to it, begins at the second checkpoint.
+export const SNOWLINE_MM = CHECKPOINT_MM[1];
 
 export const WARNING_FLOOR_TICKS = 180;
 export const REACTION_TICKS = 24;

@@ -121,5 +121,6 @@ function cloneState(state: SimState): SimState {
     hazards: state.hazards.map((hazard) => ({ ...hazard })),
     biome: state.biome,
     surface: state.surface,
+    restartGrade: state.restartGrade,
   };
 }

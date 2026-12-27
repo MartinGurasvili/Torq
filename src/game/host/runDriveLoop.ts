@@ -47,11 +47,11 @@ const BIOME_CAPTURE_MM: Record<string, number> = {
 export async function runDriveLoop(args: {
   canvas: HTMLCanvasElement;
   renderer: RendererHandle;
-  routeFor: (seed: number, version: string, startMm: number) => { world: WorldView; start: SimState };
+  routeFor: (seed: number, version: string, startMm: number, restartGrade: number | null) => { world: WorldView; start: SimState };
   onReady: () => void;
   onImpact: () => void;
   sim: SimModule;
-  run: { id: string; seed: number; simVersion: string; startMm: number };
+  run: { id: string; seed: number; simVersion: string; startMm: number; restartGrade: number | null };
   controls: { current: ControlState };
   paused: { current: boolean };
   playerControl: { current: boolean };
@@ -65,7 +65,8 @@ export async function runDriveLoop(args: {
   const seedParam = Number(params.get("seed"));
   const fromMm = Number(params.get("from") ?? "0");
   const seed = shotMode && Number.isFinite(seedParam) ? seedParam >>> 0 : args.run.seed;
-  const { world, start } = args.routeFor(seed, args.run.simVersion, shotMode ? 0 : args.run.startMm);
+  const { world, start } = args.routeFor(seed, args.run.simVersion,
+    shotMode ? 0 : args.run.startMm, shotMode ? null : args.run.restartGrade);
   let prev = start;
   let next = prev;
   let acc = 0;
@@ -125,7 +126,7 @@ export async function runDriveLoop(args: {
   };
 
   const sendChunk = (lastTick: number) => {
-    if (lastTick <= chunkStart || shotMode) {
+    if (lastTick <= chunkStart || shotMode || process.env.NEXT_PUBLIC_DRIVE_PRACTICE === "1") {
       return Promise.resolve();
     }
     closePause(lastTick - 1);

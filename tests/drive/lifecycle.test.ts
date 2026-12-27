@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { createWorld, createInitialState, step, SIM_VERSION } from "@/game/sim";
-import { orbitBlend } from "@/game/host/introCountdown";
+import { orbitBlend, previewStation, previewPose } from "@/game/host/introCountdown";
 
 it("finishes the orbit smoothly before handing off to the countdown", () => {
   expect(orbitBlend(0)).toBe(1);
@@ -41,7 +41,27 @@ it("draws the actual route ahead and groups villages away from high alpine rock"
   const world = createWorld(42, SIM_VERSION);
   expect(routeTrace(world, 0).startsWith("M60 90")).toBe(true);
   expect(routeTrace(world, 0)).not.toBe(routeTrace(world, 250000));
-  expect(villageAt(90000, "highlands")).toBe(true);
-  expect(villageAt(200000, "highlands")).toBe(false);
-  expect(villageAt(90000, "alpine")).toBe(false);
+  const highlands = { ...world, sampleRoad: (s: number) => ({ ...world.sampleRoad(s), biome: "highlands" as const }) };
+  const alpine = { ...world, sampleRoad: (s: number) => ({ ...world.sampleRoad(s), biome: "alpine" as const }) };
+  expect(villageAt(highlands, 90000)).toBe(true);
+  expect(villageAt(highlands, 200000)).toBe(false);
+  expect(villageAt(alpine, 90000)).toBe(false);
+});
+
+it("drives through successive preview laps and centres the car at handover", () => {
+  let previous = previewStation(0), laps = 0;
+  const steering = new Set<number>();
+  for (let step = 1; step <= 2000; step++) {
+    const station = previewStation(step * 1000);
+    if (station < previous) laps++;
+    else expect(station - previous).toBe(1000);
+    const pose = previewPose(station, 1);
+    steering.add(Math.sign(pose.headingMilliDeg));
+    expect(Math.abs(pose.lateralMm)).toBeLessThan(900);
+    previous = station;
+  }
+  expect(laps).toBe(2);
+  expect(steering).toContain(-1);
+  expect(steering).toContain(1);
+  expect(Math.abs(previewPose(previous, 0).lateralMm)).toBe(0);
 });

@@ -11,9 +11,9 @@ Each bundled drive file is listed with its source and licence. CC0 does not gran
 ## Alpine pass
 
 - `public/game/lago-disola.hdr` — [Lago di Sola](https://polyhaven.com/a/lago_disola), Poly Haven, CC0. 2K HDR sky and vehicle reflections.
-- `public/game/fir_sapling.glb` — [Fir Sapling](https://polyhaven.com/a/fir_sapling), Poly Haven, CC0. Variant C, simplified and meshopt compressed; used on the hinged falling tree.
 - `public/game/boulder_01.glb` — [Boulder 01](https://polyhaven.com/a/boulder_01), Poly Haven, CC0. Welded, simplified and meshopt compressed for roadside rocks and rockfalls.
 - `public/game/eiger.webp` — cylindrical relief panorama rendered from [Terrarium elevation tiles](https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/2137/1445.png) for the Grindelwald region (z12, x2137–2140, y1445–1448). The driving route is fictional, not a surveyed road. [Terrain attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md): Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers. Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey. Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration.
+- `public/game/alpine-relief.bin` — 129 × 129 elevation grid (33 KB), reduced from the same Terrarium source (z12, x2137–2139, y1445–1447; attribution above). Two depth bands reuse the mesh with a dense spruce image baked onto its lower slopes, in front of the distant panorama. Regenerate it with `uv run --with pillow python scripts/build-alpine-relief.py`.
 
 ## Environment and traffic
 
@@ -31,7 +31,7 @@ The bundled hatchback, estate and festive coupe are generated in `trafficAppeara
 
 `speedPipeline.ts` and `driveLook.ts` adapt radial sampling from [PixiJS Filters ZoomBlur](https://github.com/pixijs/filters/blob/main/src/zoom-blur/zoom-blur.frag) for Three.js TSL and GLSL. `winterScene.ts` uses the particle sprite technique illustrated in [Three.js points sprites](https://github.com/mrdoob/three.js/blob/dev/examples/webgl_points_sprites.html), with instanced geometry and an original radial texture.
 
-`fsrEasu.ts` adapts the edge-adaptive spatial upsampling pass from [AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/ffx-fsr/ffx_fsr1.h) to WGSL. The game uses EASU on the scaled, MSAA-resolved WebGPU path without the separate RCAS sharpening pass. Desktop WebGPU reflections use FXAA; WebGL uses MSAA.
+`fsrEasu.ts` adapts the edge-adaptive spatial upsampling pass from [AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/ffx-fsr/ffx_fsr1.h) to WGSL. Scaled WebGPU frames use EASU after FXAA on the desktop reflection path or after MSAA on the compact path. Native resolution skips EASU. WebGL uses MSAA and FXAA.
 
 ```text
 Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
@@ -108,6 +108,9 @@ THE SOFTWARE.
 - The Expedition page lazy-loads the renderer and presents a local, non-scoring drive before the session starts. The playable vehicle is the TORQ-90.
 - Visual wheel spin, steer, suspension, pitch and roll never feed the sim.
 - Phone DPR is capped at 1. Restart retains the canvas, route and loaded models but uses a new verified run.
+- Full WebGPU quality reuses the reflection buffers for half-resolution ambient occlusion and applies bloom at quarter resolution. Compact quality keeps the HDR grade and material occlusion without those screen-space passes. The road, snowbanks, chalet roofs, and tyre grooves share procedural snow maps. A route-anchored mask on the road separates powder from glossy, compacted ruts.
+- Streetlight shafts and traffic headlight shafts each share one instanced draw. The physical lamp pools fade in over distance. Desktop villages cast sun shadows, and the nearest streetlight's local shadow fades out before that shadow map moves to another fixture.
+- Traffic visuals preserve each model's proportions and pitch between its wheel contact points. The existing collision envelopes and run replay are unchanged.
 
 ## Local preview traffic (not cleared for commercial distribution)
 

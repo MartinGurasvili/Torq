@@ -31,6 +31,8 @@ function hairpinWorld(radiusM: number, turn: 1 | -1): WorldView {
       curvatureMilliDegPerM: curvature,
       wallSide: 1,
       seaSide: -1,
+      shoulderMm: 3_400,
+      tunnel: false,
     };
   };
   return {

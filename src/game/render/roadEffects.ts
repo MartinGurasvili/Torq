@@ -15,18 +15,16 @@ export function impactMotion(t: number) {
   };
 }
 
-export function fallenPine(source: THREE.Group, width: number, length: number, height: number) {
+/** A roadside pine whose origin is its stump, scaled to an exact height for felling. */
+export function felledPine(source: THREE.Group, height: number) {
   const tree = source.clone();
-  const pivot = new THREE.Group();
-  pivot.add(tree);
-  pivot.rotation.z = Math.PI / 2;
-  const bounds = new THREE.Box3().setFromObject(pivot);
+  const bounds = new THREE.Box3().setFromObject(tree);
   const size = bounds.getSize(new THREE.Vector3());
-  const center = bounds.getCenter(new THREE.Vector3());
-  pivot.position.set(-center.x, -bounds.min.y, -center.z);
+  tree.position.y -= bounds.min.y;
   const root = new THREE.Group();
-  root.add(pivot);
-  root.scale.set(width / size.x, height / size.y, length / size.z);
+  root.add(tree);
+  root.scale.setScalar(height / size.y);
+  root.traverse(node => node.layers.enable(1));
   return root;
 }
 
@@ -68,23 +66,61 @@ export function wetRoad(renderer: THREE.WebGLRenderer | WebGPURenderer, scene: T
   const point = new THREE.Vector3();
   const normal = new THREE.Vector3();
   const projected = new THREE.Vector3();
-  const poolPlanes: { point: THREE.Vector3; normal: THREE.Vector3 }[] = [];
+  const poolPlanes: {
+    point: THREE.Vector3; normal: THREE.Vector3;
+    firstIndex: number; endIndex: number; firstVertex: number; endVertex: number;
+  }[] = [];
+  let wetAlpha = new Float32Array();
   const marksByCell = new Map<number, RoadMark>();
   const scenePosition = new THREE.Vector3();
   const reflectionSky = new THREE.Color();
   let creditStart = 0;
+  function drawMirror(snow: number) {
+    const background = scene.background;
+    if (!background) scene.background = reflectionSky.setHex(0x677e91).multiplyScalar(1 - snow * 0.26);
+    try {
+      if (renderer instanceof THREE.WebGLRenderer && target instanceof THREE.WebGLRenderTarget) {
+        const previous = renderer.getRenderTarget();
+        try {
+          renderer.setRenderTarget(target);
+          renderer.render(scene, mirror);
+        } finally {
+          renderer.setRenderTarget(previous);
+        }
+      } else if (!(renderer instanceof THREE.WebGLRenderer)) {
+        const previous = renderer.getRenderTarget();
+        try {
+          renderer.setRenderTarget(target);
+          renderer.render(scene, mirror);
+        } finally {
+          renderer.setRenderTarget(previous);
+        }
+      }
+    } finally {
+      scene.background = background;
+    }
+  }
+
   return {
+    // The preview may have no visible puddles. Prime the single-sample target
+    // with the same layer mask before actors can enter a real reflection.
+    warmReflection(camera: THREE.PerspectiveCamera, snow: number) {
+      mirror.copy(camera, false);
+      mirror.layers.set(1);
+      drawMirror(snow);
+    },
     contact(stationM: number, across: number) {
       const mark = marksByCell.get(Math.floor(stationM / POOL_CELL_M));
       if (!mark) return 0;
       return puddleDepth(mark, stationM, across) *
         (1 - THREE.MathUtils.smoothstep(stationM - creditStart, SNOWLINE_M - 10, SNOWLINE_M));
     },
-    rebuild(road: THREE.BufferGeometry, creditOriginM: number) {
+    rebuild(road: THREE.BufferGeometry, creditOriginM: number, seed: number) {
       creditStart = creditOriginM;
       marksByCell.clear();
       const positions = road.getAttribute("position");
       const uv = road.getAttribute("uv");
+      const cover = road.getAttribute("roadAcross");
       const end = uv.getY(positions.count - 1) * 6;
       powder.visible = end - creditOriginM > SNOWLINE_M;
       if (powder.visible) {
@@ -102,7 +138,7 @@ export function wetRoad(renderer: THREE.WebGLRenderer | WebGPURenderer, scene: T
             const t = column / bands;
             p.lerpVectors(a, b, t);
             xyz.push(p.x, p.y + 0.019, p.z);
-            rgba.push(1 - 0.16 * crust - 0.22 * ice, 1 - 0.12 * ice, 1, powderAt(metres, t));
+            rgba.push(1 - 0.16 * crust - 0.22 * ice, 1 - 0.12 * ice, 1, powderAt(metres, t) * (cover ? cover.getY(row * 2) : 1));
             const i = row * stride + column;
             if (row && column) faces.push(i-stride-1, i-stride, i-1, i-stride, i, i-1);
           }
@@ -158,7 +194,10 @@ export function wetRoad(renderer: THREE.WebGLRenderer | WebGPURenderer, scene: T
             const lateral = project(station, high, 0.012).clone().sub(point);
             const normal = along.cross(lateral).normalize();
             if (normal.y < 0) normal.negate();
-            poolPlanes.push({ point, normal });
+            poolPlanes.push({
+              point, normal, firstIndex: indices.length, endIndex: indices.length + count * 18,
+              firstVertex: vertices.length / 3, endVertex: vertices.length / 3 + (count + 1) * 4,
+            });
           }
           for (let row = 0; row <= count; row++) {
             const station = THREE.MathUtils.lerp(from, to, row / count);
@@ -177,7 +216,11 @@ export function wetRoad(renderer: THREE.WebGLRenderer | WebGPURenderer, scene: T
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
         geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
-        if (wet) geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(vertices.length / 3 * 2), 2).setUsage(THREE.DynamicDrawUsage));
+        if (wet) {
+          const count = vertices.length / 3;
+          wetAlpha = Float32Array.from({ length: count }, (_, i) => colors[4*i + 3]!);
+          geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(count * 2), 2).setUsage(THREE.DynamicDrawUsage));
+        }
         geometry.setIndex(indices);
         if (wet && screenReflections) geometry.computeVertexNormals();
         target.geometry.dispose();
@@ -187,7 +230,7 @@ export function wetRoad(renderer: THREE.WebGLRenderer | WebGPURenderer, scene: T
 
       const wetMarks: RoadMark[] = [], dryMarks: RoadMark[] = [];
       for (let cell = Math.floor(start / POOL_CELL_M); cell <= Math.floor(end / POOL_CELL_M); cell++) {
-        const mark = puddleIn(cell);
+        const mark = puddleIn(cell, seed);
         if (mark && mark.start < creditOriginM + SNOWLINE_M) {
           wetMarks.push(mark);
           marksByCell.set(cell, mark);
@@ -206,9 +249,15 @@ export function wetRoad(renderer: THREE.WebGLRenderer | WebGPURenderer, scene: T
       const pos = pools.geometry.getAttribute("position");
       const uv = pools.geometry.getAttribute("uv");
       let nearest = Infinity;
+      let firstIndex = Infinity, endIndex = 0, firstVertex = Infinity, endVertex = 0;
       vehicle.getWorldPosition(scenePosition);
       for (const plane of poolPlanes) {
         const distance = plane.point.distanceToSquared(scenePosition);
+        if (distance > 52 ** 2) continue;
+        firstIndex = Math.min(firstIndex, plane.firstIndex);
+        endIndex = Math.max(endIndex, plane.endIndex);
+        firstVertex = Math.min(firstVertex, plane.firstVertex);
+        endVertex = Math.max(endVertex, plane.endVertex);
         const view = projected.copy(plane.point).project(camera);
         if (view.z <= -1 || view.z >= 1 || Math.abs(view.x) > 1.15 || Math.abs(view.y) > 1.15) continue;
         if (distance < nearest) {
@@ -225,36 +274,23 @@ export function wetRoad(renderer: THREE.WebGLRenderer | WebGPURenderer, scene: T
       // Only reflect the near silhouettes, lights and sky. Exclude the asphalt,
       // water, and expensive landscape behind them from this second pass.
       mirror.layers.set(1);
-      for (let i = 0; i < pos.count; i++) {
-        projected.fromBufferAttribute(pos, i).project(mirror);
+      // A single mirror is only valid near its reference plane. Hide samples
+      // beyond the mirror edges instead of stretching the last texel across a pool.
+      pools.geometry.setDrawRange(firstIndex, endIndex - firstIndex);
+      const color = pools.geometry.getAttribute("color");
+      for (let i = firstVertex; i < endVertex; i++) {
+        projected.fromBufferAttribute(pos, i);
+        const fade = 1 - THREE.MathUtils.smoothstep(projected.distanceTo(scenePosition), 26, 46);
+        projected.project(mirror);
+        const edge = Math.max(Math.abs(projected.x), Math.abs(projected.y));
+        const visible = projected.z < 1 && projected.z > -1 && edge < 1;
+        color.setW(i, visible ? wetAlpha[i]! * fade * (1 - THREE.MathUtils.smoothstep(edge, 0.88, 1)) : 0);
         uv.setXY(i, projected.x * 0.5 + 0.5, projected.y * 0.5 + 0.5);
       }
-      uv.needsUpdate = true;
+      color.needsUpdate = uv.needsUpdate = true;
       // Called before the main pass, while rendering to the canvas.
 
-      const background = scene.background;
-      if (!background) scene.background = reflectionSky.setHex(0x677e91).multiplyScalar(1 - snow * 0.26);
-      try {
-        if (renderer instanceof THREE.WebGLRenderer && target instanceof THREE.WebGLRenderTarget) {
-          const previous = renderer.getRenderTarget();
-          try {
-            renderer.setRenderTarget(target);
-            renderer.render(scene, mirror);
-          } finally {
-            renderer.setRenderTarget(previous);
-          }
-        } else if (!(renderer instanceof THREE.WebGLRenderer)) {
-          const previous = renderer.getRenderTarget();
-          try {
-            renderer.setRenderTarget(target);
-            renderer.render(scene, mirror);
-          } finally {
-            renderer.setRenderTarget(previous);
-          }
-        }
-      } finally {
-        scene.background = background;
-      }
+      drawMirror(snow);
       return true;
     },
     dispose() {

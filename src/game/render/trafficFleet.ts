@@ -1,10 +1,15 @@
 import * as THREE from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { HAZARDS } from "@/game/definitions";
-import { trafficFitScale } from "./hazardPose";
 import { trafficAppearance, trafficPaint, type TrafficName } from "./trafficAppearance";
+import type { TrafficFootprint } from "./trafficPose";
 
 export type TrafficModels = Record<TrafficName, THREE.Group>;
+export type TrafficCar = THREE.Group & { userData: { footprint: TrafficFootprint } };
+// Lengths in metres from the production cars, not from the gameplay hitbox.
+// One uniform scale preserves the shape of the wheels and the holiday cargo.
+export const TRAFFIC_LENGTH_M: Readonly<Record<TrafficName, number>> = {
+  golf: 4.27, audi: 5.00, porsche: 4.29,
+};
 
 // Keep the visual draw independent of replay RNG, collision boxes and spawn times.
 export function trafficFleet(models: TrafficModels) {
@@ -16,20 +21,20 @@ export function trafficFleet(models: TrafficModels) {
     const bounds = new THREE.Box3().setFromObject(source, true);
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
-    const { lengthMm, widthMm } = HAZARDS.oncoming;
-    const fit = trafficFitScale(size, lengthMm, widthMm);
+    const scale = size.z > 0 ? TRAFFIC_LENGTH_M[name] / size.z : 1;
     // A pass has at most two simultaneous arrivals, possibly the same model.
     return Array.from({ length: name === "porsche" ? 1 : 2 }, () => {
-      const car = new THREE.Group();
+      const car = new THREE.Group() as TrafficCar;
       const body = new THREE.Group().add(clone(source));
       body.position.set(-center.x, -bounds.min.y, -center.z);
       car.add(body);
       appearance.addLamps(car, name, size, source.userData.genericTraffic === true);
-      car.scale.set(fit.x, fit.y, fit.z);
+      car.scale.setScalar(scale);
+      car.userData.footprint = { lengthM: size.z * scale, widthM: size.x * scale };
       car.name = name;
       car.traverse(node => node.layers.enable(1));
       group.add(car);
-      return { car, id: -1, fit, name };
+      return { car, id: -1, name, repaint: appearance.preparePaint(car) };
     });
   });
   let ordinal = 0;
@@ -63,15 +68,13 @@ export function trafficFleet(models: TrafficModels) {
         if (!slot) {
           // Legacy routes can exceed the pass's two-car limit. Reuse overflow slots.
           const template = slots.find(s => s.car.name === name)!;
-          slot = { ...template, car: clone(template.car) as THREE.Group };
+          const car = clone(template.car) as TrafficCar;
+          slot = { ...template, car, repaint: appearance.preparePaint(car) };
           slots.push(slot);
           group.add(slot.car);
         }
-        const width = HAZARDS[kind].widthMm / HAZARDS.oncoming.widthMm;
-        const length = HAZARDS[kind].lengthMm / HAZARDS.oncoming.lengthMm;
-        slot.car.scale.set(slot.fit.x * width, slot.fit.y * Math.min(width, length), slot.fit.z * length);
         slot.id = id;
-        appearance.applyPaint(slot.car, trafficPaint(name, id));
+        slot.repaint(trafficPaint(name, id));
       }
       slot.car.visible = true;
       return slot.car;

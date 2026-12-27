@@ -8,6 +8,7 @@ export async function loadSimModule(): Promise<SimModule | null> {
       typeof loaded.createInitialState === "function" &&
       typeof loaded.step === "function" &&
       typeof loaded.replayChunk === "function" &&
+      typeof loaded.speedGrade === "function" &&
       typeof loaded.SIM_VERSION === "string"
     ) {
       return loaded as SimModule;

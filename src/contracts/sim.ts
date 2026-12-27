@@ -20,6 +20,8 @@ export type VehicleState = {
   lateralMm: number;
   speedMmPerTick: number;
   headingMilliDeg: number;
+  /** Sideways travel per tick. On snow it lags behind the steering. */
+  slideMmPerTick: number;
   crashed: boolean;
   crashReason: string | null;
   highWaterMm: number;
@@ -56,6 +58,8 @@ export type SimState = {
   hazards: HazardActor[];
   biome: BiomeId;
   surface: SurfaceId;
+  /** Speed grade a restarted run resumed at, or null for a run from the start. */
+  restartGrade: number | null;
 };
 
 export type CliffSide = -1 | 1;
@@ -74,6 +78,9 @@ export type RoadSample = {
   curvatureMilliDegPerM: number;
   wallSide: CliffSide;
   seaSide: CliffSide;
+  /** Wall-side run-off beyond the carriageway. */
+  shoulderMm: number;
+  tunnel: boolean;
 };
 
 export type ChunkProp = {
@@ -131,7 +138,8 @@ export type SimModule = {
   TICK_HZ: 60;
   CHUNK_LENGTH_MM: 128_000;
   createWorld(seed: number, simVersion: string): WorldView;
-  createInitialState(args: { seed: number; simVersion: string; startMm?: number }): SimState;
+  createInitialState(args: { seed: number; simVersion: string; startMm?: number; restartGrade?: number | null }): SimState;
+  speedGrade(state: SimState): number;
   step(state: SimState, input: SimInput, world: WorldView): SimState;
   interpolate(prev: SimState, next: SimState, alpha: number): VisualPose;
   creditedDistanceMm(state: SimState): number;

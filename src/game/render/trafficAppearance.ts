@@ -3,19 +3,20 @@ import * as THREE from "three";
 export type TrafficName = "golf" | "audi" | "porsche";
 
 const paints = {
-  golf: [0xd8dacf, 0x3e5a84, 0x9a3532, 0x49574b],
-  audi: [0x303a49, 0xb3b6b8, 0x42635f, 0x784c38],
-  porsche: [0xa82928, 0x234d41, 0xb9a67d, 0x4a6686],
+  golf: [0xf2f1ea, 0xb4b7b9, 0x777b7e, 0x424649, 0x596461, 0x25292e],
+  audi: [0x191b1e, 0xe4e7ea, 0x39434d, 0x939799, 0x696661, 0x505357],
+  porsche: [0x292929, 0x404b45, 0xafa99e, 0x888d90, 0xeceae2, 0x55585a],
 } satisfies Record<TrafficName, number[]>;
 
+// The Golf's CarPaint_2 is its black trim; its body panels carry the export's own spelling.
 const paintNames = new Set([
-  "CarPaint_2", "AAudi_RS6AvantRewardRecycled_2020Paint_Material1", "Material.001", "traffic-paint",
+  "CaarPaaint", "CarPaaint_N", "AAudi_RS6AvantRewardRecycled_2020Paint_Material1", "Material.001", "traffic-paint",
 ]);
 
 export function trafficPaint(name: TrafficName, id: number) {
   let hash = Math.imul(id ^ (id >>> 16), 0x45d9f3b);
   hash = Math.imul(hash ^ (hash >>> 16), 0x45d9f3b);
-  return paints[name][(hash ^ (hash >>> 16)) & 3]!;
+  return paints[name][((hash ^ (hash >>> 16)) >>> 0) % paints[name].length]!;
 }
 
 export function trafficAppearance() {
@@ -38,32 +39,35 @@ export function trafficAppearance() {
     map: mask, emissiveMap: mask, emissive: 0xfff0d7, emissiveIntensity: 3.2,
     color: 0xfff0d7, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
   });
-  const variants = new Map<THREE.MeshStandardMaterial, Map<number, THREE.MeshStandardMaterial>>();
-  function applyPaint(root: THREE.Object3D, color: number) {
-    const sources = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
-    for (const [source, finishes] of variants) {
-      sources.set(source, source);
-      for (const finish of finishes.values()) sources.set(finish, source);
-    }
+  const finishes = new Set<THREE.MeshStandardMaterial>();
+  // Each pooled car owns its paint uniforms. Recolouring never changes the
+  // material identity or invalidates the renderer's warmed draw objects.
+  function preparePaint(root: THREE.Object3D) {
+    const panels = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
     const tint = (mat: THREE.Material) => {
       if (!(mat instanceof THREE.MeshStandardMaterial) || !paintNames.has(mat.name)) return mat;
-      const source = sources.get(mat) ?? mat;
-      let finishes = variants.get(source);
-      if (!finishes) variants.set(source, finishes = new Map());
-      let finish = finishes.get(color);
+      let finish = panels.get(mat);
       if (!finish) {
-        finish = source.clone();
-        finish.color.setHex(color);
-        finishes.set(color, finish);
+        finish = mat.clone();
+        finish.metalness = Math.min(mat.metalness, 0.14);
+        finish.roughness = 0.3;
+        finish.envMapIntensity = 0.55;
+        finish.transparent = false;
+        finish.depthWrite = true;
+        panels.set(mat, finish);
+        finishes.add(finish);
       }
       return finish;
     };
-    root.traverse((part) => {
+    root.traverse(part => {
       if (part instanceof THREE.Mesh) part.material = Array.isArray(part.material) ? part.material.map(tint) : tint(part.material);
     });
+    return (color: number) => {
+      for (const panel of panels.values()) panel.color.setHex(color);
+    };
   }
   return {
-    applyPaint,
+    preparePaint,
     addLamps(car: THREE.Group, name: TrafficName, size: THREE.Vector3, fallback: boolean) {
       const [x, y, z, width, height] = fallback
         ? [0.36, 0.53 / size.y, 0.502, 0.2, 0.11 / size.y] as const
@@ -81,7 +85,7 @@ export function trafficAppearance() {
       }
     },
     dispose() {
-      for (const finishes of variants.values()) for (const finish of finishes.values()) finish.dispose();
+      for (const finish of finishes) finish.dispose();
       lamp.dispose();
       mask.dispose();
       bulbs.dispose();

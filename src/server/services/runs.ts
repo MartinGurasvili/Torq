@@ -1,5 +1,6 @@
-import type { ReplayChunk, SimState, WorldView } from "@/contracts/sim";
-import { CAPE_SEED, ROLL_IN_LIMIT_MM, PATH_BUILD, SIM_VERSION } from "@/game/definitions";
+import { randomInt } from "node:crypto";
+import type { ReplayChunk, SimModule, SimState, WorldView } from "@/contracts/sim";
+import { CHECKPOINT_MM, PASS_VARIATIONS, passSeed, ROLL_IN_LIMIT_MM, PATH_BUILD, SIM_VERSION } from "@/game/definitions";
 import { getLocalDb, withLocalTransaction } from "@/server/adapters/local/db";
 import { addHoursIso, nowIso, randomId, randomToken, sha256Hex } from "@/server/ids";
 import {
@@ -135,6 +136,7 @@ export async function startRun(args: {
         id: string;
         seed: number;
         startMm: number;
+        restartGrade: number | null;
         simVersion: string;
         campaignVersion: string;
         mode: RunMode;
@@ -173,14 +175,18 @@ export async function startRun(args: {
       .run(nowIso(), active.id);
   }
 
-  const seed = previous?.seed ?? (args.mode === "drive" ? CAPE_SEED : Math.floor(Math.random() * 0xffffffff) >>> 0);
+  // Each drive gets its own variation of the surveyed pass, chosen here.
+  const seed = args.mode === "drive" ? passSeed(randomInt(PASS_VARIATIONS)) : Math.floor(Math.random() * 0xffffffff) >>> 0;
+  const restartGrade = previous && sim ? restartGradeAfter(previous, sim) : null;
   const nonce = randomToken(16);
   const simVersion = sim?.SIM_VERSION ?? "route-book-1";
   const id = randomId("run");
   const lease = new Date(Date.now() + LEASE_MS).toISOString();
   let simStateJson: string | null = null;
+  let stationMm = startMm;
   if (sim && args.mode !== "route-book") {
-    const state = sim.createInitialState({ seed, simVersion, startMm });
+    const state = sim.createInitialState({ seed, simVersion, startMm, restartGrade });
+    stationMm = state.vehicle.sMm;
     simStateJson = JSON.stringify(state);
   }
   getLocalDb()
@@ -210,7 +216,8 @@ export async function startRun(args: {
     run: {
       id,
       seed,
-      startMm,
+      startMm: stationMm,
+      restartGrade,
       simVersion,
       campaignVersion: CAMPAIGN_VERSION,
       mode: args.mode,
@@ -219,6 +226,13 @@ export async function startRun(args: {
       stage,
     },
   };
+}
+
+// Resume from the 5% checkpoint, one speed grade down, only when the verified
+// replay reached it. The client never supplies either value.
+function restartGradeAfter(previous: RunRow, sim: SimModule): number | null {
+  if (previous.high_water_mm < CHECKPOINT_MM[0] || !previous.sim_state_json) return null;
+  return Math.max(0, sim.speedGrade(JSON.parse(previous.sim_state_json) as SimState) - 1);
 }
 
 function issueFirstStage(runId: string) {

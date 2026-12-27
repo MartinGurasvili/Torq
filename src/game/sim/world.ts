@@ -1,4 +1,4 @@
-import { CAPE_SEED, CHUNK_LENGTH_MM, LOOKAHEAD_MM, SIM_VERSION } from "@/game/definitions";
+import { CHUNK_LENGTH_MM, LOOKAHEAD_MM, SIM_VERSION, isPassSeed } from "@/game/definitions";
 import {
   generateChunk,
   generateHazardsForChunk,
@@ -99,7 +99,7 @@ export class DriveWorld {
     }
     // Pass encounters are triggered by station. A newly prefetched chunk must
     // never retroactively remove a vehicle from the current run or its replay.
-    if (this.seed === CAPE_SEED) {
+    if (isPassSeed(this.seed)) {
       this.traffic.push(...traffic);
       return;
     }

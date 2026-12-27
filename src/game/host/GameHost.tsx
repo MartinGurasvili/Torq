@@ -1,5 +1,6 @@
 "use client";
 
+import { CAPE_SEED } from "@/game/definitions";
 import { Confetti } from "./Confetti";
 import { Speedometer } from "./Speedometer";
 import Link from "next/link";
@@ -17,8 +18,10 @@ type RunSession = {
   seed: number;
   simVersion: string;
   startMm: number;
+  restartGrade: number | null;
 };
 
+const practice = process.env.NEXT_PUBLIC_DRIVE_PRACTICE === "1";
 const BEST_KEY = "torq_best_mm";
 const REQUEST_TIMEOUT_MS = 15_000;
 const PREVIEW_TIMEOUT_MS = 30_000;
@@ -305,6 +308,11 @@ export function GameHost() {
         const stopped = await loop.current?.stop();
         loop.current = null;
         highWaterMm = stopped?.distanceMm ?? distanceMm;
+        if (practice) {
+          writeBestMm(highWaterMm);
+          setResult({ runId, highWaterMm, percent: 0, projectedPlace, note: "Practice run · best distance saved on this device" });
+          return;
+        }
         const finished = await fetch(`/api/v1/runs/${runId}/finish`, {
           method: "POST",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -415,13 +423,15 @@ export function GameHost() {
         return;
       }
       const transition = fromPreview ? mounted.enter() : null;
-      const response = await fetch("/api/v1/runs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "drive", restartOf: result?.runId, startMm: transition?.startMm }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      const payload = (await response.json()) as { data?: RunSession; error?: { message: string } };
+      const payload: { data?: RunSession; error?: { message: string } } = practice
+        ? { data: { id: crypto.randomUUID(), seed: CAPE_SEED, simVersion: sim.SIM_VERSION,
+            startMm: transition?.startMm ?? 0, restartGrade: null } }
+        : await fetch("/api/v1/runs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "drive", restartOf: result?.runId, startMm: transition?.startMm }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          }).then(response => response.json());
       if (!payload.data) {
         setFallback(payload.error?.message ?? "The run could not start.");
         return;
@@ -535,7 +545,7 @@ export function GameHost() {
                       style={{ left: `${position}%` }}
                     >
                       <span className="pass-timeline-pip" />
-                      <span className="pass-timeline-label">{tier.percent}%</span>
+                      <span className="pass-timeline-label">{practice ? formatKm(tier.mm) : `${tier.percent}%`}</span>
                     </div>
                   );
                 })}
@@ -545,19 +555,19 @@ export function GameHost() {
 
           <div className="expedition-telemetry">
             <Speedometer speed={hud.speed} />
-ine          </div>
+          </div>
 
-          <span className="sr-only" role="status">{hud.percent > 0 ? `${hud.percent}% off reached` : ""}</span>
+          <span className="sr-only" role="status">{!practice && hud.percent > 0 ? `${hud.percent}% off reached` : ""}</span>
         </div>
       ) : null}
       {showStart ? (
         <div className="expedition-start">
           <p className="torq-kicker">Alpine Pass</p>
-          <p role={fallback ? "alert" : undefined}>{fallback ?? "Drive the pass to earn up to 25% off."}</p>
+          <p role={fallback ? "alert" : undefined}>{fallback ?? (practice ? "Practice drive · local scores only" : "Drive the pass to earn up to 25% off.")}</p>
           <button type="button" className="torq-btn torq-btn-solid" onClick={() => void start()}>
             {fallback ? "Retry drive" : "Drive"}
           </button>
-          {fallback ? (
+          {fallback && !practice ? (
             <Link className="torq-btn torq-btn-solid" href="/expedition/route-book">
               Earn without driving
             </Link>
@@ -687,8 +697,8 @@ ine          </div>
                 <dd>{formatKm(result.highWaterMm)}</dd>
               </div>
               <div className="result-metric">
-                <dt>Leaderboard · projected</dt>
-                <dd>{result.projectedPlace == null ? "Unranked" : `#${result.projectedPlace}`}</dd>
+                <dt>{practice ? "Device best" : "Leaderboard · projected"}</dt>
+                <dd>{practice ? formatKm(bestMm) : result.projectedPlace == null ? "Unranked" : `#${result.projectedPlace}`}</dd>
               </div>
             </dl>
             {result.note && <p className="expedition-result-note">{result.note}</p>}

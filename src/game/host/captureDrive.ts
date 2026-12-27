@@ -1,6 +1,6 @@
 import type { SimInput, SimState, WorldView } from "@/contracts/sim";
 import { imminentHazard } from "./hazardWarning";
-import { CAPE_SEED, BIOMES, EXPEDITION_4X4, ONCOMING_SPEED_MM_PER_TICK, TRUCK_SPEED_MM_PER_TICK } from "@/game/definitions";
+import { EXPEDITION_4X4, ONCOMING_SPEED_MM_PER_TICK, TRUCK_SPEED_MM_PER_TICK, isPassSeed } from "@/game/definitions";
 import { followCliffRoadInput } from "@/game/sim/intro";
 
 const CAR_HALF_MM = EXPEDITION_4X4.halfWidthMm;
@@ -53,7 +53,7 @@ function clearsAll(hazards: SimState["hazards"], lateralMm: number, padMm = CLEA
 function clampTarget(sample: ReturnType<WorldView["sampleRoad"]>, lateralMm: number): number {
   const seaMax = sample.halfWidthMm - CAR_HALF_MM - SEA_KEEP_MM;
   const wallMax =
-    sample.halfWidthMm + BIOMES[sample.biome].corridorExtraMm - CAR_HALF_MM - WALL_KEEP_MM;
+    sample.halfWidthMm + sample.shoulderMm - CAR_HALF_MM - WALL_KEEP_MM;
   let next = lateralMm;
   const seaCap = sample.halfWidthMm - CAR_HALF_MM - 700;
   if (next * sample.seaSide > seaCap) next = sample.seaSide * seaCap;
@@ -190,7 +190,7 @@ function scanClearingLateral(
   current: number,
 ): number | null {
   const wallMax =
-    sample.halfWidthMm + BIOMES[sample.biome].corridorExtraMm - CAR_HALF_MM - WALL_KEEP_MM;
+    sample.halfWidthMm + sample.shoulderMm - CAR_HALF_MM - WALL_KEEP_MM;
   let best: number | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
   for (let lat = -wallMax; lat <= wallMax; lat += 20) {
@@ -218,11 +218,13 @@ export function captureDriveInput(state: SimState, world?: WorldView): SimInput 
     return { steer: 0, brake: 0 };
   }
   const sample = world.sampleRoad(state.vehicle.sMm);
-  if (state.seed === CAPE_SEED) {
+  if (isPassSeed(state.seed)) {
     // Use the same warning order as the HUD. Follow the open lane rather
     // than trying to clear two consecutive, opposite obstacles at once.
     const hazard = imminentHazard(state);
-    const goal = hazard?.kind === "oncoming" ? -1000 : hazard?.escapeLateralMm ?? 0;
+    let goal = hazard?.kind === "oncoming" ? -1000 : hazard?.escapeLateralMm ?? 0;
+    // A warning can arrive underground. Wait for the portal before taking a shoulder.
+    if (sample.tunnel) goal = Math.max(-1_600, Math.min(1_600, goal));
     const delta = goal - state.vehicle.lateralMm;
     const steer = Math.max(-100, Math.min(100, Math.round(delta / 19 - state.vehicle.headingMilliDeg / 145)));
     return { steer, brake: Math.abs(delta) > 2500 && state.vehicle.speedMmPerTick > 330 ? 60 : 0 };
@@ -244,7 +246,7 @@ export function captureDriveInput(state: SimState, world?: WorldView): SimInput 
   if (seaEdge > sample.halfWidthMm - 2_000) {
     target = sample.wallSide * 800;
   } else if (
-    wallEdge > sample.halfWidthMm + BIOMES[sample.biome].corridorExtraMm - CAR_HALF_MM - 420
+    wallEdge > sample.halfWidthMm + sample.shoulderMm - CAR_HALF_MM - 420
   ) {
     target = sample.wallSide * (sample.halfWidthMm + 700);
   }
@@ -309,7 +311,7 @@ export function captureDriveInput(state: SimState, world?: WorldView): SimInput 
   }
   if (
     state.vehicle.lateralMm * sample.wallSide >
-      sample.halfWidthMm + BIOMES[sample.biome].corridorExtraMm - CAR_HALF_MM - 700 &&
+      sample.halfWidthMm + sample.shoulderMm - CAR_HALF_MM - 700 &&
     state.vehicle.headingMilliDeg * sample.wallSide > 2_400
   ) {
     return { steer: -sample.wallSide * 80, brake };

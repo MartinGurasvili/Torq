@@ -1,4 +1,4 @@
-import { CHECKPOINT_MM } from "@/game/definitions";
+import { SNOWLINE_MM } from "@/game/definitions";
 import { MathUtils } from "three";
 
 export function winterAt(sMm: number) {
@@ -10,7 +10,7 @@ export function winterAt(sMm: number) {
   };
 }
 
-export const SNOWLINE_M = CHECKPOINT_MM[1] / 1000;
+export const SNOWLINE_M = SNOWLINE_MM / 1000;
 
 // Metres relative to handover, not the preview station. Increase packed snow
 // coverage through the pines, then leave a colder, denser crust at altitude.

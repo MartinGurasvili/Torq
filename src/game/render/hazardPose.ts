@@ -23,18 +23,6 @@ export function hazardDrawSize(kind: HazardDrawKind, lengthMm: number, widthMm: 
   return { lengthM, widthM, heightM: kind === "truck" ? 2.6 : 1.7 };
 }
 
-export function trafficFitScale(
-  model: { x: number; y: number; z: number },
-  lengthMm: number,
-  widthMm: number,
-): { x: number; y: number; z: number } {
-  const draw = hazardDrawSize("oncoming", lengthMm, widthMm);
-  const sx = draw.widthM / Math.max(model.x, 0.01);
-  const sz = draw.lengthM / Math.max(model.z, 0.01);
-  const sy = Math.min(sx, sz);
-  return { x: sx, y: sy, z: sz };
-}
-
 export function meshFitsEnvelope(
   drawn: { lengthM: number; widthM: number },
   lengthMm: number,

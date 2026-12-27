@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GET as getRunRoute } from "@/app/api/v1/runs/[id]/route";
-import { PATH_BUILD, SIM_VERSION } from "@/game/definitions";
+import { CHECKPOINT_MM, isPassSeed, PATH_BUILD, RESTART_STATION_MM, SIM_VERSION } from "@/game/definitions";
+import { createInitialState } from "@/game/sim";
 import { getLocalDb, resetLocalDbForTests } from "@/server/adapters/local/db";
 import { addHoursIso } from "@/server/ids";
 import { getBestReward } from "@/server/rewards/entitlements";
@@ -68,7 +69,8 @@ describe("sim version run migration", () => {
     expect((await startRun({ subjectId, mode: "drive", startMm: 900000 })).ok).toBe(false);
     const run = await startRun({ subjectId, mode: "drive", startMm: 120000 });
     if (!run.ok) throw new Error(run.code);
-    expect(run.run.seed).toBe(710042);
+    expect(isPassSeed(run.run.seed)).toBe(true);
+    expect(run.run.restartGrade).toBeNull();
     expect(run.run.startMm).toBe(120000);
     expect(runState(run.run.id).high_water_mm).toBe(0);
   });
@@ -84,9 +86,41 @@ describe("sim version run migration", () => {
     expect(foreign.ok).toBe(false);
     const fresh = await startRun({ subjectId, mode: "drive", restartOf });
     if (!fresh.ok) throw new Error(fresh.code);
-    expect(fresh.run.seed).toBe(original.run.seed);
+    expect(isPassSeed(fresh.run.seed)).toBe(true);
+    // It never reached the 5% checkpoint, so it starts over.
+    expect(fresh.run).toMatchObject({ startMm: 0, restartGrade: null });
     expect(fresh.run.id).not.toBe(restartOf);
     expect(runState(fresh.run.id).high_water_mm).toBe(0);
+  });
+
+  it("restarts from the verified 5% checkpoint one speed grade lower", async () => {
+    const subjectId = getOrCreateSubjectFromGuestCookie(undefined).subject.id;
+    async function crashAt(runId: string, seed: number, highWaterMm: number, restartGrade: number | null) {
+      const state = createInitialState({ seed, simVersion: SIM_VERSION, restartGrade });
+      state.vehicle.highWaterMm = highWaterMm;
+      getLocalDb()
+        .prepare(`UPDATE runs SET sim_state_json = ?, high_water_mm = ?, state = 'finished', finished_at = ? WHERE id = ?`)
+        .run(JSON.stringify(state), highWaterMm, addHoursIso(0), runId);
+      const next = await startRun({ subjectId, mode: "drive", restartOf: runId });
+      if (!next.ok) throw new Error(next.code);
+      return next.run;
+    }
+    const first = await startRun({ subjectId, mode: "drive" });
+    if (!first.ok) throw new Error(first.code);
+    // Three checkpoints earned is grade 3.
+    const second = await crashAt(first.run.id, first.run.seed, CHECKPOINT_MM[2] + 90_000, null);
+    expect(second).toMatchObject({ startMm: RESTART_STATION_MM, restartGrade: 2 });
+    const stored = getLocalDb().prepare(`SELECT sim_state_json, high_water_mm FROM runs WHERE id = ?`)
+      .get(second.id) as { sim_state_json: string; high_water_mm: number };
+    expect(JSON.parse(stored.sim_state_json)).toMatchObject({
+      seed: second.seed, restartGrade: 2, vehicle: { sMm: RESTART_STATION_MM, highWaterMm: CHECKPOINT_MM[0] },
+    });
+    // Nothing is claimable until the server has verified some of the new run.
+    expect(stored.high_water_mm).toBe(0);
+    const third = await crashAt(second.id, second.seed, CHECKPOINT_MM[0] + 40_000, 2);
+    expect(third.restartGrade).toBe(1);
+    const fourth = await crashAt(third.id, third.seed, CHECKPOINT_MM[0] + 40_000, 0);
+    expect(fourth.restartGrade).toBe(0);
   });
 
   it("abandons an unfinished torq-sim-1 run on resume", async () => {

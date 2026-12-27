@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CAPE_SEED } from "@/game/definitions";
+import { isPassSeed } from "@/game/definitions";
 import { villageAt } from "./routeDetail";
 import { amalfiTerrain } from "./amalfi";
 import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
@@ -443,7 +443,7 @@ export function createCoastScene(scene: THREE.Scene, phone: boolean, renderer?: 
   const syncHouses = (world: WorldView, sMm: number) => {
     const wanted = new Set<number>();
     for (const s of stationsInRange(sMm, 12_000, 6_000, 105_000, phone ? 115_000 : 175_000)) {
-      if (!villageAt(s, world.sampleRoad(s).biome)) continue;
+      if (!villageAt(world, s)) continue;
       wanted.add(s);
       if (!liveHouses.has(s)) {
         const house = makeHouse(world, s, Math.floor(s / 12_000));
@@ -750,7 +750,7 @@ export function createRoadside(scene: THREE.Scene, phone: boolean) {
   return {
     parapetMat,
     update(world: WorldView, sMm: number) {
-      gallery.visible = world.seed === CAPE_SEED && sMm < 420_000;
+      gallery.visible = isPassSeed(world.seed) && sMm < 420_000;
       if (gallery.visible && galleryWorld !== world) placeGallery(world);
       if (world !== fenceWorld || fenceStation(sMm, 0) !== fenceStart) {
         fenceWorld = world;
@@ -764,14 +764,16 @@ export function createRoadside(scene: THREE.Scene, phone: boolean) {
           const point = roadPoint(world, s, lat);
           dummy.position.set(point.x, point.y + 0.5, point.z);
           dummy.rotation.set(0, point.heading, 0);
-          dummy.scale.setScalar(1);
+          // No drop to guard against underground.
+          dummy.scale.setScalar(frame.tunnel ? 0 : 1);
           dummy.updateMatrix();
           posts.setMatrixAt(i, dummy.matrix);
           dummy.position.y += 0.48;
           dummy.updateMatrix();
           markers.setMatrixAt(i, dummy.matrix);
-          if (previous && previous.seaSide === point.seaSide) {
+          if (previous && previous.seaSide === point.seaSide && !previous.tunnel && !point.tunnel) {
             const dx = point.x - previous.x, dy = point.y - previous.y, dz = point.z - previous.z;
+            dummy.scale.setScalar(1);
             dummy.scale.z = Math.hypot(dx, dy, dz) + 0.035;
             for (const h of [0.42, 0.81]) {
               dummy.position.set(point.x - dx / 2, point.y - dy / 2 + h, point.z - dz / 2);

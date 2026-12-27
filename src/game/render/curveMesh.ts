@@ -3,7 +3,35 @@ import { corridorLimitMm, roadPoint } from "@/game/render/roadFrame";
 
 export const WALL_OUT_MM = [-60, 280, 620, 1_100, 1_800, 2_800, 4_200, 6_200, 8_600];
 export const WALL_Y_M = [0.04, 2.4, 5.1, 7.8, 10.4, 12.8, 14.8, 16.2, 16.8];
+export const BACK_OUT_MM = [9_800, 15_000, 23_000, 36_000];
+export const DROP_OUT_MM = [60, 280, 620, 1_050, 1_700, 2_600, 3_800, 5_400, 7_600, 11_000, 19_000, 31_000, 50_000, 66_000, 78_000];
+export const DROP_Y_M = [-0.12, -0.46, -1, -1.6, -2.2, -3.1, -4.5, -6.3, -8.5, -12, -19, -31, -49, -68, -175];
 export const CAMERA_WALL_CLEARANCE_MM = 2_200;
+
+/** How tall the cliff stands at this station, as a share of the full wall profile. */
+export function cliffRidge(sMm: number) {
+  return 0.36 + 0.15 * Math.sin(sMm / 33_000) + 0.07 * Math.sin(sMm / 9_700);
+}
+
+function profileHeight(out: readonly number[], heights: readonly number[], outMm: number) {
+  let i = 1;
+  while (i < out.length - 1 && outMm > out[i]!) i++;
+  const t = Math.min(1, Math.max(0, (outMm - out[i - 1]!) / (out[i]! - out[i - 1]!)));
+  return heights[i - 1]! + (heights[i]! - heights[i - 1]!) * t;
+}
+
+const BANK_OUT_MM = [...WALL_OUT_MM, ...BACK_OUT_MM];
+const BANK_Y_M = [...WALL_Y_M, ...BACK_OUT_MM.map((_, i) => 16.4 + i * 7)];
+
+/** Smooth ground height above the road, a given distance out from the wall-side corridor. */
+export function bankHeightM(sMm: number, outM: number) {
+  return profileHeight(BANK_OUT_MM, BANK_Y_M, outM * 1000) * cliffRidge(sMm);
+}
+
+/** Ground height below the road, a given distance out from the valley-side edge. */
+export function dropHeightM(outM: number) {
+  return profileHeight(DROP_OUT_MM, DROP_Y_M, outM * 1000);
+}
 
 export type LateralKind = "road" | "shoulder" | "cliff" | "drop";
 

@@ -25,7 +25,7 @@ export const HAZARDS: Record<HazardKind, HazardDef> = {
   },
   tree: {
     kind: "tree",
-    lengthMm: 2_800,
+    lengthMm: 3_400,
     widthMm: 5_400,
     warningTicks: 200,
     activeTicks: 10_000_000,

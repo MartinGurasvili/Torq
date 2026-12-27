@@ -1,6 +1,6 @@
 import {
   BIOMES,
-  CAPE_SEED,
+  isPassSeed,
   CHUNK_LENGTH_MM,
   PATH_EASE_MM,
   type BiomeId,
@@ -9,6 +9,7 @@ import {
 import { cosQ15, mulQ15, sinQ15, wrapMilliDeg } from "./math";
 import { capeStep } from "./capeCourse";
 import { Rng, streamSeed } from "./prng";
+import { cliffFlipped, tunnelProfile } from "./tunnels";
 import type { CliffSide } from "./types";
 
 const CLEAR_BEND_MILLIDEG = 35_000;
@@ -27,7 +28,7 @@ export function biomeAt(sMm: number, seed: number): BiomeId {
   if (sMm < BIOMES.rocky.startSMm) return "pine";
   if (sMm < BIOMES.alpine.startSMm) return "rocky";
   if (sMm < 12_000_000) return "alpine";
-  if (seed === CAPE_SEED) return biomeAt(sMm % 12_000_000, seed);
+  if (isPassSeed(seed)) return biomeAt(sMm % 12_000_000, seed);
   const mix = new Rng(streamSeed(seed, "terrain", (sMm / CHUNK_LENGTH_MM) | 0));
   const roll = mix.nextInt(4);
   if (roll === 0) return "highlands";
@@ -48,6 +49,8 @@ export type PathPose = {
   surface: SurfaceId;
   biome: BiomeId;
   halfWidthMm: number;
+  shoulderMm: number;
+  tunnel: boolean;
 };
 
 type PathElem = {
@@ -127,7 +130,7 @@ function fitBend(
 }
 
 function slopeAt(seed: number, sMm: number): number {
-  if (seed === CAPE_SEED) return capeStep(sMm, 2);
+  if (isPassSeed(seed)) return capeStep(sMm, 2);
   const rng = new Rng(streamSeed(seed, "terrain", 900_000 + (((sMm / 48_000) | 0) + 3)));
   return rng.nextRange(-14, 16);
 }
@@ -152,6 +155,8 @@ function startPose(seed: number): PathPose {
     surface: "tarmac",
     biome: "highlands",
     halfWidthMm: BIOMES.highlands.halfWidthMm,
+    shoulderMm: BIOMES.highlands.corridorExtraMm,
+    tunnel: false,
   };
 }
 
@@ -172,6 +177,8 @@ function advanceWithCurvature(pose: PathPose, seed: number, sMm: number, curvatu
     surface: "tarmac",
     biome,
     halfWidthMm: BIOMES[biome].halfWidthMm,
+    shoulderMm: BIOMES[biome].corridorExtraMm,
+    tunnel: false,
   };
 }
 
@@ -358,12 +365,12 @@ function elemAt(plan: PathPlan, sMm: number): PathElem {
 }
 
 export function startPathPose(seed: number): PathPose {
-  if (seed !== CAPE_SEED) planFor(seed, 0);
+  if (!isPassSeed(seed)) planFor(seed, 0);
   return startPose(seed);
 }
 
 export function curvatureAt(seed: number, sMm: number): number {
-  if (seed === CAPE_SEED) return capeStep(sMm, 1);
+  if (isPassSeed(seed)) return capeStep(sMm, 1);
   const s = sMm < 0 ? 0 : sMm;
   const plan = planFor(seed, s);
   const elem = elemAt(plan, s);
@@ -371,7 +378,7 @@ export function curvatureAt(seed: number, sMm: number): number {
 }
 
 export function hairpinAt(seed: number, sMm: number): boolean {
-  if (seed === CAPE_SEED) return false;
+  if (isPassSeed(seed)) return false;
   const s = sMm < 0 ? 0 : sMm;
   const plan = planFor(seed, s + 48_000);
   for (const elem of plan.elems) {
@@ -399,7 +406,7 @@ export function tightSightAt(seed: number, sMm: number): boolean {
 }
 
 function surfaceAt(seed: number, sMm: number, biome: BiomeId): SurfaceId {
-  if (seed === CAPE_SEED) {
+  if (isPassSeed(seed)) {
     const station = sMm % 12_000_000;
     if (station >= 8_000_000 || (station >= 5_200_000 && station < 5_650_000)) return "ice";
     return station >= 3_000_000 ? "gravel" : "tarmac";
@@ -414,10 +421,17 @@ export function advancePathPose(pose: PathPose, seed: number, sMm: number): Path
   const biome = biomeAt(sMm, seed);
   const curvature = curvatureAt(seed, sMm);
   const next = advanceWithCurvature(pose, seed, sMm, curvature);
+  const wallSide = (cliffFlipped(seed, sMm) ? -wallSideForSeed(seed) : wallSideForSeed(seed)) as CliffSide;
+  const { tunnel, shoulderMm } = tunnelProfile(seed, sMm, BIOMES[biome].corridorExtraMm);
   return {
     ...next,
-    surface: surfaceAt(seed, sMm, biome),
+    // The bore keeps snow and ice off the carriageway.
+    surface: tunnel ? "tarmac" : surfaceAt(seed, sMm, biome),
     biome,
     halfWidthMm: BIOMES[biome].halfWidthMm,
+    wallSide,
+    seaSide: -wallSide as CliffSide,
+    shoulderMm,
+    tunnel,
   };
 }

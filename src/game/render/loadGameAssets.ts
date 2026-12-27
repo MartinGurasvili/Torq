@@ -6,14 +6,29 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 import type { TrafficModels } from "./trafficFleet";
 import { genericTraffic, type TrafficName } from "./trafficAppearance";
+import { loadAlpineRelief } from "./alpineRelief";
+import { mergeByMaterial } from "./mergeByMaterial";
+
+// Transmission makes the renderer copy the whole scene for a few distant windows.
+function plainGlass(car: THREE.Group) {
+  car.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshPhysicalMaterial)) return;
+    const glass = node.material;
+    if (glass.transmission === 0) return;
+    glass.opacity = Math.min(glass.opacity, 1 - 0.55 * glass.transmission);
+    glass.transmission = 0;
+    glass.transparent = true;
+  });
+  return car;
+}
 
 async function loadTraffic(gltf: GLTFLoader): Promise<TrafficModels> {
   // Supplied local models live in public/game/traffic-local/ (gitignored; see docs/game-assets.md).
-  const loopback = typeof location !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const loopback = process.env.NEXT_PUBLIC_DRIVE_PRACTICE !== "1" && typeof location !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   async function load(name: TrafficName) {
     if (loopback) {
       const file = await gltf.loadAsync(`/game/traffic-local/${name}.glb`).catch(() => null);
-      if (file) return file.scene;
+      if (file) return plainGlass(mergeByMaterial(file.scene));
     }
     return genericTraffic(name);
   }
@@ -23,7 +38,6 @@ async function loadTraffic(gltf: GLTFLoader): Promise<TrafficModels> {
 
 export type GameAssets = {
   defender: THREE.Group;
-  fir: THREE.Group;
   pine: THREE.Group;
   pineSnow: THREE.Group;
   boulder: THREE.Group;
@@ -32,6 +46,7 @@ export type GameAssets = {
   asphalt: THREE.Texture;
   sky: THREE.Texture | null;
   mountains: THREE.Texture;
+  relief: Uint16Array | null;
   dispose: () => void;
 };
 
@@ -59,9 +74,8 @@ function prepareModel(root: THREE.Object3D, grade: boolean) {
 export async function loadGameAssets(renderer: Parameters<KTX2Loader["detectSupport"]>[0]): Promise<GameAssets> {
   const ktx2 = new KTX2Loader().setTranscoderPath("/game/basis/").detectSupport(renderer);
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
-  const [defender, fir, pine, pineSnow, boulder, rocks, traffic, asphalt, mountains, sky] = await Promise.all([
+  const [defender, pine, pineSnow, boulder, rocks, traffic, asphalt, mountains, sky, relief] = await Promise.all([
     gltf.loadAsync("/game/TORQ-90.glb"),
-    gltf.loadAsync("/game/fir_sapling.glb"),
     gltf.loadAsync("/game/pine.glb"),
     gltf.loadAsync("/game/pine-snow.glb"),
     gltf.loadAsync("/game/boulder_01.glb"),
@@ -70,10 +84,10 @@ export async function loadGameAssets(renderer: Parameters<KTX2Loader["detectSupp
     ktx2.loadAsync("/game/tex/asphalt.ktx2"),
     new THREE.TextureLoader().loadAsync("/game/eiger.webp"),
     new HDRLoader().loadAsync("/game/lago-disola.hdr").catch(() => null),
+    loadAlpineRelief().catch(() => null),
   ]);
 
   prepareModel(defender.scene, false);
-  prepareModel(fir.scene, false);
   for (const model of [pine, pineSnow, boulder, rocks]) {
     prepareModel(model.scene, true);
   }
@@ -85,7 +99,6 @@ export async function loadGameAssets(renderer: Parameters<KTX2Loader["detectSupp
   asphalt.anisotropy = 4;
   return {
     defender: defender.scene,
-    fir: fir.scene,
     pine: pine.scene,
     pineSnow: pineSnow.scene,
     boulder: boulder.scene,
@@ -93,6 +106,7 @@ export async function loadGameAssets(renderer: Parameters<KTX2Loader["detectSupp
     traffic,
     asphalt,
     mountains,
+    relief,
     sky,
     dispose() {
       const geometries = new Set<THREE.BufferGeometry>();

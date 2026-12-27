@@ -61,9 +61,9 @@ The first `600_000` mm stay free of static hazards. On the Alpine Pass, one onco
 
 `torq-sim-3` changes authority behaviour. New runs take `SIM_VERSION` from the loaded sim and stamp `pathBuild` for the current cliff centreline. Stored older checkpoints are never replayed by this build. The next resume, chunk submit, finish, or claim of an unfinished older drive or practice run, including a `torq-sim-3` run started on the earlier path, marks it `abandoned` and returns `SIM_VERSION_MISMATCH` with “This run used an older drive simulation. Start a fresh run.” Finished older runs, recorded distances, and rewards already earned stay intact. Checkpoints from different sim versions or path builds are never mixed.
 
-The cliff centreline is a sequence of smooth bends. A clear bend is a same-direction heading change of at least 35°. Linked S-bends reverse through 50–90°, and a hairpin of 120° or more appears about once a minute. Hairpins use gravel so the car slows into the turn. Static hazards and traffic stay out of hairpins, and traffic that would meet an avalanche is omitted.
+The curated Alpine Pass (`alpine-pass-5`) uses irregularly spaced bearings and elevation controls. Grade stays continuous through crests and descents, and the 12 km course returns to the same elevation and bearing at its seam. Every run shares that same survey so both collision verification and the leaderboard use the rendered road. Seeded routes still generate their own linked bends and gravel hairpins; their static hazards and traffic stay out of those hairpins. Alpine Pass traffic that would meet an avalanche is omitted.
 
-Vehicle: `maxHeadingMilliDeg=12000`, `latFromHeading=36000`, start speed `180` mm/tick. Lateral step is `(heading * speed * grip) / (36000 * 256)`.
+Vehicle: `maxHeadingMilliDeg=12000`, `latFromHeading=36000`, fresh Alpine Pass start speed `463` mm/tick (100 km/h), other routes `180` mm/tick. Lateral step is `(heading * speed * grip) / (36000 * 256)`.
 
 | Surface | Heading ramp | Centre /64 | Grip | Top speed | Shoulder top | Shoulder drag |
 |---|---:|---:|---:|---:|---:|---:|
@@ -110,3 +110,9 @@ Isolated SQLite file, eight claim workers, six reserve workers, six spend worker
 - Concurrent reserve with one idempotency key: 5/5 returned the same reservation id.
 
 These checks call the local reward service. They do not open checkout or a live provider.
+
+## Mobile practice build
+
+Run `pnpm build:pages` to generate the standalone game in `out/Torq/`. Serve `out` over a local HTTP server and open `/Torq/` to check the project path. GitHub Pages serves the contents of that directory from the root of the `gh-pages` branch at https://martingurasvili.github.io/Torq/.
+
+This build uses the same simulation and renderer with generic traffic models. Scores stay in local storage. Practice runs skip server sessions, replay uploads, leaderboard placement and discount claims. The build script copies an explicit list of game assets and excludes the private traffic models.

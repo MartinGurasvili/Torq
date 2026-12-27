@@ -32,15 +32,16 @@ export type ChaseCameraInput = {
 };
 
 // Start from the fitted chase pose so the last frame matches exactly on every aspect.
-export function previewOrbit(camera: THREE.PerspectiveCamera, car: ChaseCameraInput["car"] & { seaSide: number }, blend: number) {
+export function previewOrbit(camera: THREE.PerspectiveCamera, car: ChaseCameraInput["car"] & { seaSide: number }, blend: number, station = 0) {
   const focus = new THREE.Vector3(car.x, car.y + 0.75, car.z);
   const offset = camera.position.clone().sub(focus);
   const target = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(offset.length()).add(camera.position);
   const start = Math.atan2(offset.x, offset.z);
-  const end = car.heading - car.seaSide * 0.68;
+  const pan = Math.sin(station / 82_000);
+  const end = car.heading - car.seaSide * (0.58 + 0.22 * pan);
   const angle = start + Math.atan2(Math.sin(end - start), Math.cos(end - start)) * blend;
   const radius = THREE.MathUtils.lerp(Math.hypot(offset.x, offset.z), Math.max(5, 4.15 / camera.aspect), blend);
-  const lift = THREE.MathUtils.lerp(offset.y, 0.74, blend) + Math.sin(Math.PI * blend) * 2.2;
+  const lift = THREE.MathUtils.lerp(offset.y, 0.95 + 0.32 * pan, blend) + Math.sin(Math.PI * blend) * 2.2;
   camera.position.set(car.x + Math.sin(angle) * radius, focus.y + lift, car.z + Math.cos(angle) * radius);
   camera.lookAt(target.lerp(focus, blend));
   if (camera.view?.enabled) {

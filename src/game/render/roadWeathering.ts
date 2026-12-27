@@ -1,3 +1,5 @@
+import { tunnelsBetween } from "@/game/sim/tunnels";
+
 function noise(cell: number, channel: number) {
   let x = Math.imul(cell, 0x9e3779b1) ^ Math.imul(channel, 0x85ebca77);
   x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
@@ -16,10 +18,13 @@ export type RoadMark = {
 };
 
 export const POOL_CELL_M = 19;
-export function puddleIn(cell: number): RoadMark | null {
+export function puddleIn(cell: number, seed?: number): RoadMark | null {
   if (noise(cell, 1) < 0.26) return null;
   const start = cell * POOL_CELL_M + 0.7 + 7 * noise(cell, 2);
   const length = 2.2 + 8.5 * noise(cell, 3) ** 1.6;
+  // Exclude the whole pool if even one end lies under a portal. This also
+  // removes its reflection plane and wheel splash trigger.
+  if (seed !== undefined && tunnelsBetween(seed, start * 1000, (start + length) * 1000).length) return null;
   const center = 0.18 + 0.64 * noise(cell, 4);
   const width = 0.027 + 0.105 * noise(cell, 5);
   const twist = (noise(cell, 6) - 0.5) * 0.24;

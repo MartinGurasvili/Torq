@@ -12,6 +12,8 @@ export type VehicleState = {
   lateralMm: number;
   speedMmPerTick: number;
   headingMilliDeg: number;
+  /** Sideways travel per tick. On snow it lags behind the steering. */
+  slideMmPerTick: number;
   crashed: boolean;
   crashReason: string | null;
   highWaterMm: number;
@@ -48,6 +50,8 @@ export type SimState = {
   hazards: HazardActor[];
   biome: BiomeId;
   surface: SurfaceId;
+  /** Speed grade a restarted run resumed at, or null for a run from the start. */
+  restartGrade: number | null;
 };
 
 export type CliffSide = -1 | 1;
@@ -66,6 +70,9 @@ export type RoadSample = {
   curvatureMilliDegPerM: number;
   wallSide: CliffSide;
   seaSide: CliffSide;
+  /** Wall-side run-off beyond the carriageway. */
+  shoulderMm: number;
+  tunnel: boolean;
 };
 
 export type ChunkProp = {

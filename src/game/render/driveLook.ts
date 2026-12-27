@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { FXAAPass } from "three/addons/postprocessing/FXAAPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { gradeHighlights, gradeLuma, gradeSaturation, gradeShadows } from "./driveGrade";
 import {
   disposeMaps,
   ensureUv2,
@@ -21,7 +23,6 @@ export type LookUniforms = {
   sunColor: THREE.Color;
   fogColor: THREE.Color;
   fogDensity: number;
-  fogHeight: number;
   rimStrength: number;
   translucency: number;
 };
@@ -131,7 +132,6 @@ export function createDriveLook(args: {
     sunColor: new THREE.Color(0xffd2a1),
     fogColor: new THREE.Color(0xe4c9a4),
     fogDensity: args.fogDensity,
-    fogHeight: 0.028,
     rimStrength: phone ? 0.18 : 0.28,
     translucency: phone ? 0.22 : 0.34,
   };
@@ -208,8 +208,6 @@ export function createDriveLook(args: {
       shader.uniforms.uSunDir = { value: uniforms.sunDir };
       shader.uniforms.uSunColor = { value: uniforms.sunColor };
       shader.uniforms.uFogColor = { value: uniforms.fogColor };
-      shader.uniforms.uFogDensity = { value: uniforms.fogDensity };
-      shader.uniforms.uFogHeight = { value: uniforms.fogHeight };
       shader.uniforms.uRimStrength = { value: rimOn ? uniforms.rimStrength : 0 };
       shader.uniforms.uTranslucency = { value: transOn ? uniforms.translucency : 0 };
       shader.vertexShader = shader.vertexShader
@@ -237,8 +235,6 @@ vTorqNormal = normalize(mat3(modelMatrix) * objectNormal);`,
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uFogColor;
-uniform float uFogDensity;
-uniform float uFogHeight;
 uniform float uRimStrength;
 uniform float uTranslucency;
 varying vec3 vTorqWorld;
@@ -258,11 +254,12 @@ outgoingLight += uSunColor * (torqRim + torqBack * 0.65);
           "#include <fog_fragment>",
           `#ifdef USE_FOG
 float torqDist = length(vTorqWorld - cameraPosition);
-float torqHeight = exp(-max(vTorqWorld.y, 0.0) * uFogHeight * 18.0);
-float torqFog = 1.0 - exp(-uFogDensity * torqDist * torqHeight);
+// Use the live scene fog, relative to the eye even above the snowline.
+float opticalDepth = fogDensity * torqDist;
+float torqFog = 1.0 - exp(-opticalDepth * opticalDepth);
 float torqSun = pow(max(dot(normalize(vTorqWorld - cameraPosition), normalize(uSunDir)), 0.0), 6.0);
-vec3 torqFogColor = mix(uFogColor, uSunColor, torqSun * 0.42);
-gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92));
+vec3 torqFogColor = mix(uFogColor, uSunColor, torqSun * 0.12 * (1.0 - torqFog));
+gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, torqFog);
 #endif`,
         );
       }
@@ -315,6 +312,21 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
           + texture2D(tDiffuse,coord-delta*.67)*.23 + texture2D(tDiffuse,coord-delta)*.12;
       }`,
   });
+  const grade = new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: "varying vec2 coord; void main() { coord = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      varying vec2 coord;
+      void main() {
+        vec4 hdr = texture2D(tDiffuse, coord);
+        float luma = dot(hdr.rgb, vec3(${gradeLuma.join(",")}));
+        vec3 tint = mix(vec3(${gradeShadows.join(",")}), vec3(${gradeHighlights.join(",")}), smoothstep(.04,.86,luma));
+        gl_FragColor = vec4(mix(vec3(luma), hdr.rgb, ${gradeSaturation}) * tint, hdr.a);
+      }`,
+  });
+  const edgePass = new FXAAPass();
+  const outputPass = new OutputPass();
   let bloom: UnrealBloomPass | null = null;
   let lastInfo = { triangles: 0, calls: 0 };
   let lastWidth = 1;
@@ -351,7 +363,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
       composer.addPass(bloom);
     }
     composer.addPass(shutter);
-    composer.addPass(new OutputPass());
+    composer.addPass(grade);
+    composer.addPass(outputPass);
+    composer.addPass(edgePass);
     composer.setSize(lastWidth, lastHeight);
     bloom?.setSize(lastWidth, lastHeight);
   };
@@ -418,6 +432,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
     },
     dispose() {
       shutter.dispose();
+      grade.dispose();
+      edgePass.dispose();
+      outputPass.dispose();
       composer?.dispose();
       bloom?.dispose();
       for (const maps of [terrain, tarmac, shoulder, paint, rubber, metal, rock]) {

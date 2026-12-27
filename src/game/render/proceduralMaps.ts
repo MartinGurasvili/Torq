@@ -194,6 +194,32 @@ function packSurface(
   };
 }
 
+export function snowSurface(u: number, v: number) {
+  const crust = fbm(u * 5, v * 5, 4, 5);
+  const grains = fbm(u * 24, v * 24, 3, 24);
+  const ice = THREE.MathUtils.smoothstep(crust + grains * 0.18, 0.43, 0.70);
+  return {
+    height: crust * 0.26 + grains * (0.32 - ice * 0.20),
+    roughness: THREE.MathUtils.lerp(0.94, 0.27, ice),
+    shade: 220 + 19 * crust + 14 * grains,
+    ao: 0.79 + grains * 0.21,
+  };
+}
+
+export function makeSnowMaps(size: number) {
+  const samples = Array.from({ length: size * size }, (_, i) => snowSurface((i % size) / size, Math.floor(i / size) / size));
+  const at = (u: number, v: number) => samples[Math.floor(v * size) * size + Math.floor(u * size)]!;
+  return {
+    map: writeAlbedo(size, (u, v) => {
+      const { shade } = at(u, v);
+      return [shade, shade + 2, shade + 5];
+    }),
+    normalMap: writeNormal(Float32Array.from(samples, sample => sample.height), size, 4),
+    roughnessMap: writeGray(size, (x, y) => samples[y * size + x]!.roughness),
+    aoMap: writeGray(size, (x, y) => samples[y * size + x]!.ao),
+  };
+}
+
 export function makeTerrainMaps(size: number): SurfaceMaps {
   return packSurface(
     size,

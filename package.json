@@ -10,6 +10,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "build:pages": "node scripts/build-pages.mjs",
     "preview:local": "node scripts/preview-local.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
@@ -37,6 +38,7 @@
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   }
 }

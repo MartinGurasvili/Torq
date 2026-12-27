@@ -1,6 +1,6 @@
 import {
   BIOMES,
-  CAPE_SEED,
+  isPassSeed,
   CHUNK_LENGTH_MM,
   CONSERVATIVE_ICE_LAT_MM_PER_TICK,
   CONSERVATIVE_LAT_MM_PER_TICK,
@@ -20,6 +20,7 @@ import {
 import { absInt, lerpInt } from "./math";
 import { advancePathPose, biomeAt, hairpinAt, startPathPose, tightSightAt, type PathPose } from "./path";
 import { Rng, streamSeed } from "./prng";
+import { tunnelsBetween } from "./tunnels";
 import type { ChunkProp, RoadSample } from "./types";
 
 export { biomeAt };
@@ -75,6 +76,8 @@ function sampleFromPose(sMm: number, pose: Pose): RoadSample {
     curvatureMilliDegPerM: pose.curvatureMilliDegPerM,
     wallSide: pose.wallSide,
     seaSide: pose.seaSide,
+    shoulderMm: pose.shoulderMm,
+    tunnel: pose.tunnel,
   };
 }
 
@@ -134,6 +137,8 @@ export function interpolateSample(a: RoadSample, b: RoadSample, sMm: number): Ro
     curvatureMilliDegPerM: lerpInt(a.curvatureMilliDegPerM, b.curvatureMilliDegPerM, num, den),
     wallSide: a.wallSide,
     seaSide: a.seaSide,
+    shoulderMm: lerpInt(a.shoulderMm, b.shoulderMm, num, den),
+    tunnel: a.tunnel && b.tunnel,
   };
 }
 
@@ -186,19 +191,20 @@ export function proveEscape(args: {
 // trades these spaces for denser static hazards, without closing the road to cars.
 function passingZone(index: number) {
   const station = (index + 0.5) * CHUNK_LENGTH_MM;
-  return index % (station < 3_000_000 ? 2 : station < 5_000_000 ? 4 : 6) === 0;
+  return index % (station < 1_200_000 ? 2 : station < 3_000_000 ? 3 : station < 5_000_000 ? 4 : 6) === 0;
 }
 
 export const PASS_TRAFFIC_LEAD_MM = 185_000;
 
 export function generateTrafficForChunk(seed: number, chunk: GeneratedChunk): TrafficSpec[] {
-  if (seed === CAPE_SEED) {
+  if (isPassSeed(seed)) {
     const mid = chunk.samples[64];
-    if (!mid || mid.sMm < OPENING_CLEAR_MM || !passingZone(chunk.index)) return [];
+    if (!mid || chunk.index < 4 || !passingZone(chunk.index)) return [];
     // Trigger just after the preceding obstacle. At 30–130 km/h the cars
     // meet the player inside this gap, even under sustained braking.
     const { lengthMm, widthMm } = HAZARDS.oncoming;
-    const offsets = mid.sMm < OPENING_TRAFFIC_MM ? [0] : [0, 42_000];
+    // The second trigger in chunk eight would land inside the restart countdown.
+    const offsets = chunk.index === 8 ? [0] : [0, 42_000];
     return offsets.map((offset, i) => ({
       id: chunk.index * 16 + i + 1, kind: "oncoming",
       spawnSMm: mid.sMm - 120_000 + PASS_TRAFFIC_LEAD_MM + offset,
@@ -247,7 +253,7 @@ export function generateHazardsForChunk(
   if (!mid) return hazards;
   if (mid.sMm < OPENING_CLEAR_MM) return hazards;
   if (hairpinAt(seed, mid.sMm) || tightSightAt(seed, mid.sMm)) return hazards;
-  const corridorHalfMm = mid.halfWidthMm + BIOMES[mid.biome].corridorExtraMm;
+  const corridorHalfMm = mid.halfWidthMm + mid.shoulderMm;
   const speed = maxApproachSpeed();
 
   const tryPlace = (
@@ -287,18 +293,29 @@ export function generateHazardsForChunk(
     });
   };
 
-  if (seed === CAPE_SEED) {
+  if (isPassSeed(seed)) {
     // Reserve a whole approach for each obstacle. Keep the escape proof and
     // warning floor even at the summit, where traction is lowest.
     if (passingZone(chunk.index)) return hazards;
-    const side = rng.chance(1, 2) ? 1 : -1;
+    // Leave a clear sight line into each portal and time to adjust on the way out.
+    const sMm = mid.sMm + rng.nextRange(-6, 6) * SAMPLE_STEP_MM;
+    if (tunnelsBetween(seed, sMm - 95_000, sMm + 65_000).length > 0) return hazards;
+    const roll = rng.chance(1, 2) ? 1 : -1;
     const kind = chunk.index === 5 || (mid.sMm < 5_000_000 && rng.chance(1, 3))
       ? "tree" : mid.sMm > 3_000_000 && !passingZone(chunk.index - 1) && rng.chance(1, 5) ? "avalanche" : "rockfall";
     const def = HAZARDS[kind];
-    const offset = kind === "tree" ? 2300 : kind === "rockfall" ? 920 : 600;
-    const edge = kind === "avalanche" ? -mid.wallSide : side;
+    const offset = kind === "rockfall" ? 920 : 600;
+    // Trees come down off the bank. Only rockfall can settle in either lane.
+    const edge = kind === "avalanche" ? -mid.wallSide : kind === "tree" ? mid.wallSide : roll;
     const escape = kind === "avalanche" ? mid.halfWidthMm + 700 : 2180;
-    tryPlace(kind, mid.sMm, edge * offset, def.lengthMm, def.widthMm, -edge * escape);
+    if (kind === "tree") {
+      // A full-size pine reaches from its roots on the bank to just past the
+      // centre line, so nothing can slip between the trunk and the wall.
+      const bankMm = corridorHalfMm, tipMm = -400;
+      tryPlace(kind, sMm, edge * (((bankMm + tipMm) / 2) | 0), def.lengthMm, bankMm - tipMm, -edge * escape);
+      return hazards;
+    }
+    tryPlace(kind, sMm, edge * offset, def.lengthMm, def.widthMm, -edge * escape);
     return hazards;
   }
 
@@ -351,5 +368,5 @@ export function trafficAtTick(spec: TrafficSpec, tick: number): { sMm: number; l
 }
 
 export function corridorHalfMm(sample: RoadSample): number {
-  return sample.halfWidthMm + BIOMES[sample.biome].corridorExtraMm;
+  return sample.halfWidthMm + sample.shoulderMm;
 }

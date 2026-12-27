@@ -54,7 +54,11 @@ it("keeps the TORQ-90 artwork and fits four grounded wheels with independent spi
     expect(box.getCenter(new Vector3()).distanceTo(steer.position)).toBeLessThan(0.01);
     expect(steer.position.z > 0).toBe(front);
   }
-  const size = new Box3().setFromObject(root, true).getSize(new Vector3());
+  const bounds = new Box3();
+  root.traverse((part) => {
+    if (part instanceof Mesh && part.name !== "headlight-cone") bounds.expandByObject(part, true);
+  });
+  const size = bounds.getSize(new Vector3());
   expect(size.x).toBeLessThanOrEqual(1.9);
   expect(size.z).toBeGreaterThan(3.5);
   expect(size.z).toBeLessThanOrEqual(4.6);
@@ -73,12 +77,32 @@ it("lights the actual TORQ-90 lamp meshes and mounts the beam at the front lense
   const rear = lamps.get("Taillights_Mat1")!;
   expect(front.emissiveMap).toBeTruthy();
   expect(rear.emissiveMap).toBeTruthy();
-  const beam = rig.body.children.find((part) => part instanceof SpotLight) as SpotLight;
-  expect(beam.position.z).toBeCloseTo(fronts.max.z);
+  const pair = rig.body.children.filter((part) => part.name === "headlight-spot") as SpotLight[];
+  const beam = pair[0]!;
+  const brakeWash = rig.body.getObjectByName("brake-wash") as SpotLight;
+  expect(pair).toHaveLength(2);
+  const washes = rig.body.children.filter((part) => part.name === "brake-wash");
+  expect(washes.map((part) => Math.sign(part.position.x))).toEqual([-1, 1]);
+  expect(rig.body.children.filter((part) => part.name === "marker-core")).toHaveLength(4);
+  expect(pair[0]!.position.x).toBeLessThan(0);
+  expect(pair[1]!.position.x).toBeGreaterThan(0);
+  expect(fronts.max.z - beam.position.z).toBeCloseTo(0.013, 2);
   expect(beam.target.position.z).toBeGreaterThan(beam.position.z);
+  rig.setLights(0, 0);
+  const dayIntensity = beam.intensity;
+  expect(dayIntensity).toBeGreaterThan(0);
+  expect(rig.body.children.filter((part) => part.name === "headlight-core" && part.visible)).toHaveLength(2);
+  expect(front.emissiveIntensity).toBeGreaterThan(2);
   rig.setLights(1, 0);
+  expect(beam.intensity).toBeGreaterThan(dayIntensity * 5);
+  expect(rig.body.children.filter((part) => part.name === "headlight-cone" && part.visible)).toHaveLength(2);
+  expect(brakeWash.target.position.z).toBeLessThan(brakeWash.position.z);
+  expect(brakeWash.target.position.y).toBeLessThan(brakeWash.position.y);
+  const tailWash = brakeWash.intensity;
   const running = rear.emissiveIntensity;
   rig.setLights(1, 1);
+  expect(brakeWash.intensity).toBeGreaterThan(tailWash * 5);
+  expect(rig.body.children.filter((part) => part.name === "brake-core" && part.visible)).toHaveLength(6);
   expect(rear.emissiveIntensity).toBeGreaterThan(running);
   expect(front.emissiveIntensity).toBeGreaterThan(1);
   rig.dispose();

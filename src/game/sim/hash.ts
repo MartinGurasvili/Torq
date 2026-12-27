@@ -11,6 +11,7 @@ export function hashState(state: SimState): string {
     hazards: state.hazards,
     biome: state.biome,
     surface: state.surface,
+    restartGrade: state.restartGrade,
   });
   let h = 2166136261;
   for (let i = 0; i < canonical.length; i += 1) {

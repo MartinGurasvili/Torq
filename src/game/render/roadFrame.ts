@@ -1,5 +1,4 @@
 import type { RoadSample, WorldView } from "@/contracts/sim";
-import { BIOMES } from "@/game/definitions";
 
 export type CliffSide = -1 | 1;
 
@@ -10,6 +9,7 @@ export type RoadFrame = {
   heading: number;
   halfWidthM: number;
   corridorM: number;
+  tunnel: boolean;
   surface: RoadSample["surface"];
   biome: RoadSample["biome"];
   bank: number;
@@ -49,7 +49,8 @@ export function roadPoint(world: WorldView, sMm: number, lateralMm: number): Roa
     z: sample.zMm / 1000 + Math.cos(heading) * backM + rightZ * (lateralMm / 1000),
     heading,
     halfWidthM: sample.halfWidthMm / 1000,
-    corridorM: (sample.halfWidthMm + BIOMES[sample.biome].corridorExtraMm) / 1000,
+    corridorM: corridorLimitMm(sample) / 1000,
+    tunnel: sample.tunnel,
     surface: sample.surface,
     biome: sample.biome,
     bank: (sample.bankMilliDeg / 1000) * (Math.PI / 180),
@@ -60,5 +61,5 @@ export function roadPoint(world: WorldView, sMm: number, lateralMm: number): Roa
 }
 
 export function corridorLimitMm(sample: RoadSample): number {
-  return sample.halfWidthMm + BIOMES[sample.biome].corridorExtraMm;
+  return sample.halfWidthMm + sample.shoulderMm;
 }

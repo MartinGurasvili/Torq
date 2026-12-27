@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HAZARDS } from "@/game/definitions";
-import { hazardDrawSize, meshFitsEnvelope, trafficFitScale } from "@/game/render/hazardPose";
+import { hazardDrawSize, meshFitsEnvelope } from "@/game/render/hazardPose";
 
 describe("hazard drawing envelopes", () => {
   it.each(["tree", "rockfall", "avalanche", "oncoming", "truck"] as const)(
@@ -18,10 +18,4 @@ describe("hazard drawing envelopes", () => {
     },
   );
 
-  it("scales traffic so the model stays inside the actor envelope", () => {
-    const model = { x: 2.1, y: 1.8, z: 4.8 };
-    const scale = trafficFitScale(model, HAZARDS.oncoming.lengthMm, HAZARDS.oncoming.widthMm);
-    expect(model.x * scale.x).toBeLessThanOrEqual(HAZARDS.oncoming.widthMm / 1000);
-    expect(model.z * scale.z).toBeLessThanOrEqual(HAZARDS.oncoming.lengthMm / 1000);
-  });
 });

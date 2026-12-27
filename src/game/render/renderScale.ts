@@ -9,7 +9,8 @@ export function renderScale(tier: "compact" | "full") {
   return {
     get value() { return scale; },
     sample(ms: number, active: boolean) {
-      if (!active || ms > 150 || ms <= 0) return scale;
+      if (!active || ms > 1000 || ms <= 0) return scale;
+      ms = Math.min(ms, 150);
       average += (ms - average) * 0.065;
       elapsed += ms;
       underBudget = average < 17.5 ? underBudget + ms : 0;

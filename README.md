@@ -142,7 +142,7 @@ These settings don't affect audience reporting, which stays closed to live Insta
 |---|---|---|
 | Expedition car (`public/game/TORQ-90.glb`) | Supplied by TORQ | Local preview; redistribution rights unconfirmed |
 | Pines, mossy rocks and asphalt texture | [Tevy](https://tevy.dev) | CC0 1.0 |
-| HDR sky, fir sapling and roadside boulder | [Poly Haven](https://polyhaven.com) | CC0 1.0 |
+| HDR sky and roadside boulder | [Poly Haven](https://polyhaven.com) | CC0 1.0 |
 | Basis Universal transcoder (`public/game/basis`) | [Binomial](https://github.com/BinomialLLC/basis_universal), via three.js | Apache 2.0 |
 | Logo, favicon and Field tee photographs | Supplied by TORQ | All rights reserved |
 | Images in `public/placeholders` | Made for this prototype | Placeholders, not TORQ photography |
