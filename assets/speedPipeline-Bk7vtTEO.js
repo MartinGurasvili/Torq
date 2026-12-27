@@ -1,0 +1,63 @@
+import{$n as d,Ar as e,Cr as $,Dr as r,Er as i,Hs as a,J,Nt as s,Or as c,Qn as l,Rt as u,Sn as t,Sr as f,Tr as p,Vs as m,Wi as h,Yt as g,_r as _,a as v,cr as y,dr as b,er as x,fr as S,gr as C,hr as w,i as T,in as E,ir as D,kn as O,lr as k,mr as ee,n as A,nr as j,ns as M,pr as N,pt as P,qs as te,r as F,rr as I,sn as L,sr as R,tr as z,un as B,ur as V,vr as H,wr as U,xr as W,yr as G}from"./driveStage-D_SFSRmE.js";var K=class extends E{static get type(){return`FXAANode`}constructor(e){super(`vec4`),this.textureNode=e,this.updateBeforeType=B.FRAME,this._invSize=$(new m)}updateBefore(){let e=this.textureNode.value;this._invSize.value.set(1/e.image.width,1/e.image.height)}setup(){let e=this.textureNode.bias(-100),t=e.uvNode||p(),n=y(6),a=y(8),J=U([1,1.5,2,2,2,4]),c=y(.0312),d=y(.063),f=y(1),m=s(([t])=>e.sample(t)),h=s(([e])=>R(m(e).rgb,r(.3,.59,.11))),_=s(([e,t,n,r])=>{let a=t.add(e.mul(i(n,r)));return h(a)}),v=e=>{let t=b(c,d.mul(e.highest));return e.contrast.lessThan(t)},x=(e,t)=>{let n=h(t),r=_(e,t,0,-1),i=_(e,t,1,0),a=_(e,t,0,1),J=_(e,t,-1,0),s=_(e,t,1,-1),c=_(e,t,-1,-1),l=_(e,t,1,1),u=_(e,t,-1,1),d=b(a,i,r,J,n),f=S(a,i,r,J,n);return{m:n,n:r,e:i,s:a,w:J,ne:s,nw:c,se:l,sw:u,highest:d,lowest:f,contrast:d.sub(f)}},C=e=>{let t=y(2).mul(e.s.add(e.e).add(e.n).add(e.w));t=t.add(e.se.add(e.sw).add(e.ne).add(e.nw)),t=t.mul(1/12),t=l(t.sub(e.m)),t=j(t.div(b(e.contrast,0)),0,1);let n=W(0,1,t);return n.mul(n).mul(f)},w=(e,t)=>{let n=l(t.s.add(t.n).sub(t.m.mul(2))).mul(2).add(l(t.se.add(t.ne).sub(t.e.mul(2))).add(l(t.sw.add(t.nw).sub(t.w.mul(2))))),r=l(t.e.add(t.w).sub(t.m.mul(2))).mul(2).add(l(t.se.add(t.sw).sub(t.s.mul(2))).add(l(t.ne.add(t.nw).sub(t.n.mul(2))))),i=n.greaterThanEqual(r),a=G(i,t.s,t.e),J=G(i,t.n,t.w),s=l(a.sub(t.m)),c=l(J.sub(t.m)),d=G(i,e.y,e.x).toVar(),f=y().toVar(),p=y().toVar();return u(s.lessThan(c),()=>{d.assign(d.negate()),f.assign(J),p.assign(c)}).Else(()=>{f.assign(a),p.assign(s)}),{isHorizontal:i,pixelStep:d,oppositeLuminance:f,gradient:p}},T=(e,t,r,s)=>{let c=s.toVar(),d=i().toVar();u(r.isHorizontal,()=>{c.y.addAssign(r.pixelStep.mul(.5)),d.assign(i(e.x,0))}).Else(()=>{c.x.addAssign(r.pixelStep.mul(.5)),d.assign(i(0,e.y))});let f=t.m.add(r.oppositeLuminance).mul(.5),p=r.gradient.mul(.25),m=c.add(d.mul(J.element(0))).toVar(),_=h(m).sub(f).toVar(),v=l(_).greaterThanEqual(p).toVar();g({start:1,end:n},({i:e})=>{u(v,()=>{P()}),m.addAssign(d.mul(J.element(e))),_.assign(h(m).sub(f)),v.assign(l(_).greaterThanEqual(p))}),u(v.not(),()=>{m.addAssign(d.mul(a))});let b=c.sub(d.mul(J.element(0))).toVar(),x=h(b).sub(f).toVar(),S=l(x).greaterThanEqual(p).toVar();g({start:1,end:n},({i:e})=>{u(S,()=>{P()}),b.subAssign(d.mul(J.element(e))),x.assign(h(b).sub(f)),S.assign(l(x).greaterThanEqual(p))}),u(S.not(),()=>{b.subAssign(d.mul(a))});let C=y().toVar(),w=y().toVar();u(r.isHorizontal,()=>{C.assign(m.x.sub(s.x)),w.assign(s.x.sub(b.x))}).Else(()=>{C.assign(m.y.sub(s.y)),w.assign(s.y.sub(b.y))});let T=y().toVar(),E=z().toVar();u(C.lessThanEqual(w),()=>{T.assign(C),E.assign(_.greaterThanEqual(0))}).Else(()=>{T.assign(w),E.assign(x.greaterThanEqual(0))});let D=y().toVar();return u(E.equal(t.m.sub(f).greaterThanEqual(0)),()=>{D.assign(0)}).Else(()=>{D.assign(y(.5).sub(T.div(C.add(w))))}),D},E=s(([e,t])=>{let n=x(t,e),r=i(e).toVar();return u(v(n).not(),()=>{let i=C(n),a=w(t,n),J=T(t,n,a,e),s=b(i,J);u(a.isHorizontal,()=>{r.y.addAssign(a.pixelStep.mul(s))}).Else(()=>{r.x.addAssign(a.pixelStep.mul(s))})}),m(r)});return s(()=>E(t,this._invSize))()}},q=e=>new K(D(e)),o=new t,Y=new m,X=new m(1,0),ne=new m(0,1),Z,re=s(({input:e,threshold:t,smoothWidth:n})=>{let r=_(e).toConst(),i=V(r.rgb).toConst(),a=W(t,t.add(n),i).toConst();return N(c(0),r,a)}),ie=class extends E{static get type(){return`BloomNode`}constructor(e,t=1,n=0,r=0){super(`vec4`),this.inputNode=e,this.strength=t.isNode?t:$(t),this.radius=n.isNode?n:$(n),this.threshold=r.isNode?r:$(r),this.smoothWidth=$(.01),this.bloomTintColors=[new a(1,1,1),new a(1,1,1),new a(1,1,1),new a(1,1,1),new a(1,1,1)],this._resolutionScale=.5,this.highPassFn=re,this._renderTargetsHorizontal=[],this._renderTargetsVertical=[],this._nMips=5,this._renderTargetBright=new M(1,1,{depthBuffer:!1,type:h}),this._renderTargetBright.texture.name=`Unreal Bloom / Bright`,this._renderTargetBright.texture.generateMipmaps=!1;for(let e=0;e<this._nMips;e++){let t=new M(1,1,{depthBuffer:!1,type:h});t.texture.name=`Unreal Bloom / Horizontal `+e,t.texture.generateMipmaps=!1,this._renderTargetsHorizontal.push(t);let n=new M(1,1,{depthBuffer:!1,type:h});n.texture.name=`Unreal Bloom / Vertical `+e,n.texture.generateMipmaps=!1,this._renderTargetsVertical.push(n)}this._compositeMaterial=null,this._highPassFilterMaterial=null,this._separableBlurMaterials=[],this._textureNodeBright=f(this._renderTargetBright.texture),this._textureNodeBlur0=f(this._renderTargetsVertical[0].texture),this._textureNodeBlur1=f(this._renderTargetsVertical[1].texture),this._textureNodeBlur2=f(this._renderTargetsVertical[2].texture),this._textureNodeBlur3=f(this._renderTargetsVertical[3].texture),this._textureNodeBlur4=f(this._renderTargetsVertical[4].texture),this._textureOutput=C(this,this._renderTargetsHorizontal[0].texture),this.updateBeforeType=B.FRAME}getTextureNode(){return this._textureOutput}setResolutionScale(e){return this._resolutionScale=e,this}getResolutionScale(){return this._resolutionScale}setSize(e,t){let n=Math.floor(e*this._resolutionScale),r=Math.floor(t*this._resolutionScale);this._renderTargetBright.setSize(n,r);for(let e=0;e<this._nMips;e++)this._renderTargetsHorizontal[e].setSize(n,r),this._renderTargetsVertical[e].setSize(n,r),this._separableBlurMaterials[e].invSize.value.set(1/n,1/r),n=Math.floor(n/2),r=Math.floor(r/2)}updateBefore(e){let{renderer:t}=e;Z=O.resetRendererState(t,Z);let n=t.getDrawingBufferSize(Y);this.setSize(n.width,n.height),t.setRenderTarget(this._renderTargetBright),o.material=this._highPassFilterMaterial,o.name=`Bloom / High Pass`,o.render(t);let r=this._renderTargetBright;for(let e=0;e<this._nMips;e++)o.material=this._separableBlurMaterials[e],this._separableBlurMaterials[e].colorTexture.value=r.texture,this._separableBlurMaterials[e].direction.value=X,t.setRenderTarget(this._renderTargetsHorizontal[e]),o.name=`Bloom / Blur / Mip ${e} / Horizontal`,o.render(t),this._separableBlurMaterials[e].colorTexture.value=this._renderTargetsHorizontal[e].texture,this._separableBlurMaterials[e].direction.value=ne,t.setRenderTarget(this._renderTargetsVertical[e]),o.name=`Bloom / Blur / Mip ${e} / Vertical`,o.render(t),r=this._renderTargetsVertical[e];t.setRenderTarget(this._renderTargetsHorizontal[0]),o.material=this._compositeMaterial,o.name=`Bloom / Composite`,o.render(t),O.restoreRendererState(t,Z)}setup(e){let t=I(e.getSharedContext());this._highPassFilterMaterial=this._highPassFilterMaterial||new L,this._highPassFilterMaterial.contextNode=t,this._highPassFilterMaterial.fragmentNode=this.highPassFn({input:this.inputNode,threshold:this.threshold,smoothWidth:this.smoothWidth}),this._highPassFilterMaterial.name=`Bloom_highPass`,this._highPassFilterMaterial.needsUpdate=!0;let n=[6,10,14,18,22];for(let e=0;e<this._nMips;e++)this._separableBlurMaterials.push(this._getSeparableBlurMaterial(t,n[e]));let r=x([1,.8,.6,.4,.2]),i=U(this.bloomTintColors),a=s(()=>{let e=Q(r.element(0),this.radius).mul(c(i.element(0),1)).mul(this._textureNodeBlur0),t=Q(r.element(1),this.radius).mul(c(i.element(1),1)).mul(this._textureNodeBlur1),n=Q(r.element(2),this.radius).mul(c(i.element(2),1)).mul(this._textureNodeBlur2),a=Q(r.element(3),this.radius).mul(c(i.element(3),1)).mul(this._textureNodeBlur3),J=Q(r.element(4),this.radius).mul(c(i.element(4),1)).mul(this._textureNodeBlur4);return e.add(t).add(n).add(a).add(J).mul(this.strength)});return this._compositeMaterial=this._compositeMaterial||new L,this._compositeMaterial.contextNode=t,this._compositeMaterial.fragmentNode=a(),this._compositeMaterial.name=`Bloom_comp`,this._compositeMaterial.needsUpdate=!0,this._textureOutput}dispose(){super.dispose();for(let e=0;e<this._renderTargetsHorizontal.length;e++)this._renderTargetsHorizontal[e].dispose();for(let e=0;e<this._renderTargetsVertical.length;e++)this._renderTargetsVertical[e].dispose();this._renderTargetBright.dispose(),this._highPassFilterMaterial!==null&&this._highPassFilterMaterial.dispose(),this._compositeMaterial!==null&&this._compositeMaterial.dispose();for(let e=0;e<this._separableBlurMaterials.length;e++)this._separableBlurMaterials[e].dispose()}_getSeparableBlurMaterial(e,t){let n=[],r=t/3;for(let e=0;e<t;e++)n.push(.39894*Math.exp(-.5*e*e/(r*r))/r);let i=n[0],a=[],J=[];for(let e=1;e<t;e+=2){let r=n[e],i=e+1<t?n[e+1]:0,s=r+i;a.push((e*r+(e+1)*i)/s),J.push(s)}let l=f(null),u=x(a),h=x(J),_=$(new m),v=$(new m(.5,.5)),y=p(),b=e=>l.sample(e),S=s(()=>{let e=b(y).rgb.mul(i).toVar();return g({start:k(0),end:k(a.length),type:`int`,condition:`<`},({i:t})=>{let n=h.element(t),r=v.mul(_).mul(u.element(t)),i=b(y.add(r)).rgb,a=b(y.sub(r)).rgb;e.addAssign(d(i,a).mul(n))}),c(e,1)}),C=new L;return C.contextNode=e,C.fragmentNode=S(),C.name=`Bloom_separable`,C.needsUpdate=!0,C.colorTexture=l,C.direction=v,C.invSize=_,C}},Q=s(({factor:e,radius:t})=>{let n=y(1.2).sub(e);return N(e,n,t)},{factor:`float`,radius:`float`,return:`float`}),ae=(e,t,n,r)=>new ie(ee(e),t,n,r),oe=e(`
+fn torqEasu(source: texture_2d<f32>, uv: vec2<f32>) -> vec3<f32> {
+  let size = vec2i(textureDimensions(source, 0));
+  let pixel = uv * vec2f(size) - 0.5;
+  let origin = vec2i(floor(pixel));
+  let fraction = fract(pixel);
+  let offsets = array<vec2i, 12>(
+    vec2i(0,-1), vec2i(1,-1), vec2i(-1,0), vec2i(0,0), vec2i(1,0), vec2i(2,0),
+    vec2i(-1,1), vec2i(0,1), vec2i(1,1), vec2i(2,1), vec2i(0,2), vec2i(1,2)
+  );
+  var samples: array<vec3f, 12>;
+  var luma: array<f32, 12>;
+  for (var i = 0u; i < 12u; i++) {
+    let c = max(textureLoad(source, clamp(origin + offsets[i], vec2i(0), size - 1), 0).rgb, vec3f(0));
+    // Work in a reversible perceptual range without clipping HDR highlights.
+    samples[i] = sqrt(c / (c + 1.0));
+    luma[i] = dot(samples[i], vec3f(0.5, 1.0, 0.5));
+  }
+  let centers = array<u32, 4>(3, 4, 7, 8);
+  let north = array<u32, 4>(0, 1, 3, 4);
+  let south = array<u32, 4>(7, 8, 10, 11);
+  let weights = vec4f(1.0-fraction.x, fraction.x, 1.0-fraction.x, fraction.x) *
+    vec4f(1.0-fraction.y, 1.0-fraction.y, fraction.y, fraction.y);
+  var direction = vec2f(0);
+  var strength = 0.0;
+  for (var i = 0u; i < 4u; i++) {
+    let k = centers[i];
+    let c = luma[k];
+    let a = vec2f(luma[k-1u], luma[north[i]]);
+    let b = vec2f(luma[k+1u], luma[south[i]]);
+    let gradient = b - a;
+    let edge = clamp(abs(gradient) / max(max(abs(b-c), abs(c-a)), vec2f(0.00001)), vec2f(0), vec2f(1));
+    direction += gradient * weights[i];
+    strength += dot(edge, edge) * weights[i];
+  }
+  if (dot(direction, direction) < 0.0000305176) {
+    direction = vec2f(1, 0);
+  } else {
+    direction = normalize(direction);
+  }
+  let edge = strength * strength * 0.25;
+  let stretch = 1.0 / max(abs(direction.x), abs(direction.y));
+  let axis = vec2f(mix(1.0, stretch, edge), 1.0 - 0.5*edge);
+  let lobe = mix(0.5, 0.21, edge);
+  var acc = vec3f(0);
+  var sum = 0.0;
+  for (var i = 0u; i < 12u; i++) {
+    let p = vec2f(offsets[i]) - fraction;
+    let r = vec2f(dot(p, direction), dot(p, vec2f(-direction.y, direction.x))) * axis;
+    let d2 = min(dot(r, r), 1.0/lobe);
+    let base = 0.4*d2 - 1.0;
+    let window = lobe*d2 - 1.0;
+    let w = (1.5625*base*base - 0.5625) * window*window;
+    acc += samples[i] * w;
+    sum += w;
+  }
+  let lower = min(min(samples[3], samples[4]), min(samples[7], samples[8]));
+  let upper = max(max(samples[3], samples[4]), max(samples[7], samples[8]));
+  let result = clamp(acc / max(0.00001, sum), lower, upper);
+  let linear = result * result;
+  return linear / max(1.0-linear, vec3f(0.00001));
+}
+`);function n(e,t,n,i,a){let c=e.coordinateSystem===te,l=w(t,n,{samples:a}),d=l.getTextureNode(),f=q(d),p=f,m=$(1),h=d,g=c?s(()=>{let e=r().toVar();return u(m.lessThan(.999),()=>{e.assign(oe({source:h,uv:H}))}).Else(()=>{e.assign(p.rgb)}),e})():p.rgb,_=i?ae(d,.12,.27,1.48):void 0;_?.setResolutionScale(.25);let y=g.add(_?.rgb??r(0)),b=y.dot(r(...F)),x=N(b.xxx,y,T).mul(N(r(...v),r(...A),b.smoothstep(.04,.86))),S=new J(e,x);return{setScale(e){e!==m.value&&(m.value=e,l.setResolutionScale(e))},render(){S.render()},dispose(){l.dispose(),f.dispose(),_?.dispose(),S.dispose()}}}export{n as speedPipeline};
