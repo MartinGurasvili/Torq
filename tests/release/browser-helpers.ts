@@ -170,7 +170,7 @@ export async function canvasColourCount(page: Page): Promise<number> {
 export async function startRenderedDrive(page: Page): Promise<void> {
   await page.goto("/expedition");
   await page.getByRole("button", { name: "Drive" }).click();
-  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible({
+  await expect(page.getByRole("meter", { name: "Speed" })).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.getByRole("button", { name: "Left" })).toBeVisible();
@@ -182,6 +182,7 @@ export async function startRenderedDrive(page: Page): Promise<void> {
 
 export async function disableWebGl(page: Page): Promise<void> {
   await page.addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, "gpu");
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (
       this: HTMLCanvasElement,
@@ -207,15 +208,15 @@ export async function driveUntilPercent(page: Page, percent: number): Promise<vo
   await expect
     .poll(
       async () => {
-        const hud = await page.locator(".expedition-hud").innerText();
-        const match = hud.match(/(\d+)% earned/);
+        const hud = await page.locator(".expedition-hud [role='status']").textContent();
+        const match = hud?.match(/(\d+)% off reached/);
         return match ? Number(match[1]) : 0;
       },
       { timeout: 60_000 },
     )
     .toBeGreaterThanOrEqual(percent);
-  await page.getByRole("button", { name: "Finish & claim" }).click();
-  await expect(page.getByText(new RegExp(`${percent}% earned`))).toBeVisible();
+  await page.keyboard.press("f");
+  await expect(page.getByRole("heading", { name: `${percent}% off`, exact: true })).toBeVisible();
 }
 
 export { SAMPLE_TEE };

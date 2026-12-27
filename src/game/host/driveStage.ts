@@ -5,8 +5,12 @@ import { ORBIT_MS, orbitBlend } from "./introCountdown";
 
 // One GPU lifetime per mounted canvas. The showcase is purely visual: no
 // server session, traffic, reward distance, replay samples or input listeners.
-export async function createDriveStage(canvas: HTMLCanvasElement, sim: SimModule) {
-  const renderer = await createRenderer(canvas);
+export async function createDriveStage(
+  canvas: HTMLCanvasElement,
+  sim: SimModule,
+  onProgress?: (label: string) => void,
+) {
+  const renderer = await createRenderer(canvas, onProgress);
   const seed = CAPE_SEED;
   let world = sim.createWorld(seed, sim.SIM_VERSION);
   const initial = sim.createInitialState({ seed, simVersion: sim.SIM_VERSION });
@@ -20,6 +24,7 @@ export async function createDriveStage(canvas: HTMLCanvasElement, sim: SimModule
   const mmPerMs = speed * TICK_HZ / 1000;
   const orbitDistance = mmPerMs * ORBIT_MS;
   let orbitMs = 0;
+  let orbitStartedAt = 0;
   let transition: { startMm: number; finished: Promise<boolean> } | undefined;
   let start: ReturnType<SimModule["createInitialState"]> | undefined;
   let resolve: ((completed: boolean) => void) | undefined;
@@ -30,7 +35,7 @@ export async function createDriveStage(canvas: HTMLCanvasElement, sim: SimModule
     previous = now;
     const dt = document.hidden || reduced ? 0 : elapsed;
     if (transition) {
-      orbitMs = Math.min(ORBIT_MS, orbitMs + dt);
+      orbitMs = Math.min(ORBIT_MS, Math.max(0, now - orbitStartedAt));
       station = transition.startMm - (ORBIT_MS - orbitMs) * mmPerMs;
     } else {
       // Loop the unscored establishing shot instead of braking at the lookout.
@@ -39,7 +44,15 @@ export async function createDriveStage(canvas: HTMLCanvasElement, sim: SimModule
       if (station + orbitDistance > ROLL_IN_LIMIT_MM) station -= 320_000;
     }
     const preview = orbitBlend(orbitMs);
-    renderer.render(state, { ...pose, speedMmPerTick: speed, sMm: Math.round(station) }, world, { steer: 0 }, { preview });
+    try {
+      renderer.render(state, { ...pose, speedMmPerTick: speed, sMm: Math.round(station) }, world, undefined, { preview });
+    } catch (error) {
+      resize.disconnect();
+      if (!resolve) throw error;
+      resolve(false);
+      resolve = undefined;
+      return;
+    }
     if (preview === 0) {
       resize.disconnect();
       resolve?.(true);
@@ -74,6 +87,7 @@ export async function createDriveStage(canvas: HTMLCanvasElement, sim: SimModule
         resize.disconnect();
         return { startMm: Math.round(station), finished: Promise.resolve(true) };
       }
+      orbitStartedAt = performance.now();
       transition = {
         startMm: Math.round(station + orbitDistance),
         finished: new Promise<boolean>(done => { resolve = done; }),

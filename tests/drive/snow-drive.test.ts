@@ -1,8 +1,9 @@
 import { Group, Scene } from "three";
-import { tyreTrails } from "@/game/render/tyreTrails";
+import { trafficTyreTrails, tyreTrails } from "@/game/render/tyreTrails";
 import { expect, it } from "vitest";
 import { powderAt } from "@/game/render/alpine";
 import { CHECKPOINT_MM } from "@/game/definitions";
+import { createWorld, SIM_VERSION } from "@/game/sim";
 
 it("covers the lane at 10% of the run, not from the idle roll-in", () => {
   const snowline = CHECKPOINT_MM[1] / 1000;
@@ -31,5 +32,35 @@ it("anchors two grooves at actual rear contacts and clears them on rewind", () =
   trail.update(0, 0);
   expect(trail.mesh.visible).toBe(false);
   trail.dispose();
+  expect(scene.children).toHaveLength(0);
+});
+
+it("lays traffic tracks in both directions, only in snow, and resets them for a fresh run", () => {
+  const scene = new Scene();
+  const world = createWorld(15, SIM_VERSION);
+  const trails = trafficTyreTrails(scene);
+  const actors = [
+    { id: 1, kind: "oncoming" as const, sMm: 20_000, lateralMm: 1500 },
+    { id: 2, kind: "truck" as const, sMm: 20_000, lateralMm: -1500 },
+  ];
+  trails.update(world, actors, 0);
+  expect(scene.children).toHaveLength(0);
+  actors[0]!.sMm = actors[1]!.sMm = CHECKPOINT_MM[1] + 30_000;
+  trails.update(world, actors, 0);
+  expect(scene.children.every((part) => !part.visible)).toBe(true);
+  actors[0]!.sMm -= 1000;
+  actors[1]!.sMm += 1000;
+  trails.update(world, actors, 0);
+  expect(scene.children.filter((part) => part.visible)).toHaveLength(2);
+  const grooves = scene.children[0] as import("three").Mesh;
+  const colors = grooves.geometry.getAttribute("color");
+  expect(colors.getW(1)).toBe(0);
+  expect(colors.getW(9)).toBeGreaterThan(0);
+  actors[0]!.sMm += 800;
+  trails.update(world, actors, 0);
+  expect(grooves.visible).toBe(true);
+  trails.reset();
+  expect(scene.children.every((part) => !part.visible)).toBe(true);
+  trails.dispose();
   expect(scene.children).toHaveLength(0);
 });

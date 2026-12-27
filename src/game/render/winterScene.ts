@@ -4,6 +4,7 @@ import { roadPoint } from "./roadFrame";
 import { villageAt } from "./routeDetail";
 import { spruceMaterial } from "./spruce";
 import { winterAt } from "./alpine";
+import { chaletMap } from "./chaletMaps";
 
 const { smoothstep, euclideanModulo } = THREE.MathUtils;
 function random(i: number) {
@@ -16,9 +17,10 @@ function random(i: number) {
 function massif(map: THREE.Texture) {
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
-  const cylinder = new THREE.CylinderGeometry(820,820,1020,192,1,true);
+  map.anisotropy = 8;
+  const cylinder = new THREE.CylinderGeometry(907,907,760,192,1,true);
   const mountain = new THREE.Mesh(cylinder,new THREE.MeshBasicMaterial({
-    map,side:THREE.BackSide,fog:false,alphaTest:0.4,
+    map,side:THREE.BackSide,fog:false,alphaTest:0.42,alphaToCoverage:true,
   }));
   mountain.rotation.y = 0.86;
   return mountain;
@@ -72,13 +74,21 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
     x:random(i+19)*34, z:random(i+1073)*34, y:random(i+3720)*19,
     size:0.026 + random(i+2000)**3*0.084, drift:random(i+542)*1.6+0.72,
   }));
-  const lamp = new THREE.SpotLight(0xffe4b7, 0, 74, 0.44, 0.82, 1.35);
   const rim = new THREE.DirectionalLight(0xb0ccff, 0);
-  group.add(lamp, lamp.target, rim, rim.target);
+  const lamps = Array.from({ length: phone ? 2 : 3 }, () => new THREE.SpotLight(0xffc180, 0, 19, 0.86, 0.72, 2));
+  const lampSites: THREE.Vector3[] = [];
+  group.add(rim, rim.target);
+  for (const lamp of lamps) {
+    lamp.layers.enable(1);
+    group.add(lamp, lamp.target);
+  }
+  const timber = chaletMap("timber"), stone = chaletMap("stone"), shingle = chaletMap("shingle"), windowMap = chaletMap("window");
   const box = new THREE.BoxGeometry();
-  const batches = [0x4a2920, 0x8a5335, 0xf3f8ff, 0x272830, 0xffce77, 0xffb144].map((color,index) => {
-    const mat = new THREE.MeshStandardMaterial({color,roughness:0.84});
-    if (index >= 4) mat.emissive.setHex(color);
+  const batches = [0x704c37, 0xa57c58, 0xf3f8ff, 0x272830, 0xffe6b6, 0xffb144, 0xa7a29a, 0x725e53].map((color,index) => {
+    const map = [timber, timber, null, null, windowMap, null, stone, shingle][index];
+    const mat = new THREE.MeshStandardMaterial({color, map, roughness:0.84});
+    if (index === 4 || index === 5) mat.emissive.setHex(color);
+    if (index === 4) mat.emissiveMap = windowMap;
     const mesh = new THREE.InstancedMesh(box, mat, 420);
     mesh.receiveShadow = true;
     mesh.count = 0;
@@ -93,6 +103,7 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
   }), 24);
   group.add(drifts, glows);
   const base = new THREE.Matrix4(), transform = new THREE.Matrix4();
+  const tint = new THREE.Color();
   const fixture = (batch: THREE.InstancedMesh, x:number,y:number,z:number,w:number,h:number,d:number, pitch=0) => {
     if (batch.count >= batch.instanceMatrix.count) return;
     dummy.rotation.set(pitch,0,0);
@@ -109,9 +120,10 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
   function populate(world: WorldView, key: number) {
     sector = key;
     previousWorld = world;
+    lampSites.length = 0;
     for (const mesh of [...batches,drifts,glows,forest]) mesh.count = 0;
-    const start = key * 12 - 96;
-    for (let metre = start; metre < start + 300; metre += 2) {
+    const start = key * 12 - 110;
+    for (let metre = start; metre < start + 324; metre += 2) {
       const s = metre * 1000;
       const frame = roadPoint(world,s,0);
       const snow = winterAt(s).snow;
@@ -137,6 +149,7 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
             dummy.position.copy(centre);
             dummy.scale.set(height*(0.4+random(pick+3)*0.16),height,1);
             for (const yaw of [0.42, -0.92]) {
+              if (forest.count >= forest.instanceMatrix.count) break;
               dummy.rotation.set(0,frame.heading+yaw+random(pick+5)*0.49,0);
               dummy.updateMatrix();
               forest.setMatrixAt(forest.count++,dummy.matrix);
@@ -151,33 +164,40 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
         part(3,x-wall*1.5,5.2,0,0.7,0.18,0.36);
         part(4,x-wall*1.5,5.08,0,0.58,0.1,0.31);
         fixture(glows,x-wall*1.5,5,0,3.8,3.8,1);
+        lampSites.push(new THREE.Vector3(x-wall*1.5,5.02,0).applyMatrix4(base));
       }
-      if (metre % 12 !== 6 || !villageAt(s,frame.biome)) continue;
-      const x = wall * (frame.corridorM + 2.6);
-      const level = 5.5 + random(metre)*1.4;
-      part(0,x,level/2-0.15,0,5,level+0.3,7.5);
-      for (let j=0;j<13;j++) part(1,x-wall*2.51,0.28+j*level/13,0,0.09,level/14,7.5);
+      if (euclideanModulo(metre, 12) !== 6 || !villageAt(s,frame.biome)) continue;
+      const style = random(metre);
+      const x = wall * (frame.corridorM + 2.6 + random(metre+71)*0.75);
+      const level = 4.7 + style*2.1;
+      base.scale(new THREE.Vector3(1, 1, 0.84 + random(metre+27)*0.27));
+      part(6,x,0.76,0,5.12,1.9,7.54);
+      part(0,x,level/2+0.6,0,5,level-1.2,7.5);
+      batches[0]!.setColorAt(batches[0]!.count - 1, tint.setHex(style < 0.35 ? 0xb9abaa : style < 0.65 ? 0xffe2c6 : 0xe9c1a0));
       for (let i=0;i<9;i++) part(1,x,level+i*0.23,0,5,0.24,7.55-i*0.83);
       for (const side of [-1,1]) {
-        part(0,x,level+0.9,side*2.2,6.55,0.29,5.05,side*0.51);
+        part(7,x,level+0.9,side*2.2,6.55,0.29,5.05,side*0.51);
         part(2,x,level+1.17,side*2.2,6.7,0.34,5.18,side*0.51);
         for (let j=0;j<10;j++) part(5,x-wall*3.3,level+1.8-j*0.25,side*(j*0.45+0.19),0.1,0.105,0.1);
         for (const y of [1.44,level-1.56]) {
           const face=x-wall*2.6, z=side*1.97;
           part(3,face,y,z,0.16,1.84,1.64);
-          for (const col of [-1,1]) part(4,face-wall*0.1,y,z+col*0.37,0.04,1.56,0.63);
-          part(0,face-wall*0.15,y+0.22,z,0.11,0.07,1.52);
+          part(random(metre + y * 71 + side * 8) > 0.18 ? 4 : 3,face-wall*0.1,y,z,0.04,1.56,1.31);
+          part(1,face-wall*0.15,y+0.22,z,0.11,0.07,1.52);
           part(2,face-wall*0.14,y-0.88,z,0.36,0.115,1.84);
           part(4,x+side*1.27,y,-3.77,1.1,1.4,0.06);
         }
       }
       part(3,x+wall*1.5,level+2,1.44,0.63,3.1,0.69);
-      part(0,x-wall*3,level-2.6,0,1.15,0.22,7.9);
-      part(2,x-wall*3.52,level-1.49,0,0.18,0.14,7.9);
-      for (let j=-10;j<=10;j++) part(1,x-wall*3.49,level-2,j*0.38,0.13,1.06,0.22);
+      if (style > 0.35) {
+        part(1,x-wall*3,level-2.6,0,1.15,0.22,7.9);
+        part(2,x-wall*3.52,level-1.49,0,0.18,0.14,7.9);
+        for (let j=-10;j<=10;j++) part(1,x-wall*3.49,level-2,j*0.38,0.13,1.06,0.22);
+      }
     }
     for (const mesh of [...batches,drifts,glows,forest]) {
       mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
   }
@@ -204,6 +224,23 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
       }
       spray.instanceMatrix.needsUpdate = true;
       return spray.count;
+    },
+    waterSpray(point: ReturnType<typeof roadPoint>, camera: THREE.Camera, phase: number, speed: number, wetness: number, side: number) {
+      if (reduced || speed < 0.1 || wetness <= 0) return;
+      dummy.quaternion.copy(camera.quaternion);
+      for (let i = 0; i < (phone ? 7 : 12) && spray.count < spray.instanceMatrix.count; i++) {
+        const age = euclideanModulo(phase + random(i + 117), 1);
+        const back = 0.1 + age * speed * 2.7;
+        const kick = side * age * (0.25 + random(i + 41) * speed) * wetness;
+        dummy.position.set(point.x + Math.cos(point.heading)*kick - Math.sin(point.heading)*back,
+          point.y + 0.08 + age*(1-age)*(1 + random(i + 87)*2.5)*speed,
+          point.z - Math.sin(point.heading)*kick - Math.cos(point.heading)*back);
+        const size = (0.06 + (1-age) * 0.19) * (0.45 + wetness * 0.55);
+        dummy.scale.set(size, size * 0.74, 1);
+        dummy.updateMatrix();
+        spray.setMatrixAt(spray.count++, dummy.matrix);
+      }
+      spray.instanceMatrix.needsUpdate = true;
     },
     plume(point: ReturnType<typeof roadPoint>, width: number, height: number, depth: number,
       camera: THREE.PerspectiveCamera, impactAge?: number) {
@@ -234,21 +271,25 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
       const {snow,night,sunset} = winterAt(station);
       spray.material.color.setHex(0xfcfaff).lerp(midnightTint, night);
       const p = camera.position;
-      mountains.position.set(p.x,p.y+95,p.z);
-      mountains.material.color.setHex(0xe5efff).lerp(twilight,sunset).lerp(midnight,night);
-      const warmth = 0.25 + 0.75*sunset;
+      mountains.position.set(p.x*0.94,p.y*0.98+97,p.z*0.94);
+      mountains.material.color.setHex(0xe3efff).lerp(twilight,sunset*0.7).lerp(midnight,night);
+      const warmth = 0.04 + 0.27*sunset + 0.69*night;
       batches[4]!.material.emissiveIntensity = warmth*2.5;
       batches[5]!.material.emissiveIntensity = warmth*5;
       glows.material.opacity = warmth;
-      const aim = roadPoint(world,station+21000,0);
-      lamp.position.set(car.x+Math.sin(car.heading)*2.2, car.y+1.18,car.z+Math.cos(car.heading)*2.2);
-      lamp.target.position.set(aim.x,aim.y-0.52,aim.z);
-      lamp.intensity = 15 + night*455;
+      const sites = lampSites.map(point => ({ point, distance: point.distanceToSquared(p) })).sort((a,b) => a.distance-b.distance);
+      lamps.forEach((lamp, i) => {
+        const site = sites[i];
+        lamp.intensity = site ? warmth * 143 * (1-smoothstep(site.distance, 45**2, 65**2)) : 0;
+        if (!site) return;
+        lamp.position.copy(site.point);
+        lamp.target.position.set(site.point.x, site.point.y-5, site.point.z);
+      });
       // Keep the dark tailgate legible against the headlight pool on snow.
       rim.position.set(car.x - Math.sin(car.heading + 0.48) * 7, car.y + 2.1,
         car.z - Math.cos(car.heading + 0.48) * 7);
       rim.target.position.set(car.x, car.y + 1, car.z);
-      rim.intensity = 0.34 + 1.35 * night;
+      rim.intensity = 0.3 - 0.16 * night;
       if (!reduced) time += dt;
       flakes.count = Math.floor(seeds.length * snow * (reduced ? 0.22 : 1));
       flakes.material.opacity = 0.64 + night*0.28;
@@ -278,7 +319,8 @@ export function winterScene(scene: THREE.Scene, phone: boolean, reduced: boolean
       for (const obj of [drifts,glows,flakes,spray,mountains]) obj.geometry.dispose();
       halo.dispose();
       box.dispose();
-      lamp.dispose();
+      for (const map of [timber, stone, shingle, windowMap]) map.dispose();
+      for (const lamp of lamps) lamp.dispose();
       rim.dispose();
     },
   };

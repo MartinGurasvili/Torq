@@ -57,7 +57,7 @@ Speed approaches the current surface or shoulder target by the surface accel and
 
 The wall-side shoulder scrapes and slows. The sea-side edge ends the run. The far wall corridor still ends the run.
 
-The first `600_000` mm stay free of static hazards. Traffic spawns only from `1_200_000` mm so oncoming cars cannot enter that opening stretch. A fallen tree occupies a published envelope that blocks the centre lane; collision uses `sMm`, `lateralMm`, `lengthMm` and `widthMm` from `SimState.hazards`. The renderer must draw that same envelope from `sampleRoad(hazard.sMm)`.
+The first `600_000` mm stay free of static hazards. On the Alpine Pass, one oncoming car uses each early passing zone; later passing zones can have two. A fallen tree occupies a published envelope that blocks the centre lane; collision uses `sMm`, `lateralMm`, `lengthMm` and `widthMm` from `SimState.hazards`. The renderer must draw that same envelope from `sampleRoad(hazard.sMm)`.
 
 `torq-sim-3` changes authority behaviour. New runs take `SIM_VERSION` from the loaded sim and stamp `pathBuild` for the current cliff centreline. Stored older checkpoints are never replayed by this build. The next resume, chunk submit, finish, or claim of an unfinished older drive or practice run, including a `torq-sim-3` run started on the earlier path, marks it `abandoned` and returns `SIM_VERSION_MISMATCH` with “This run used an older drive simulation. Start a fresh run.” Finished older runs, recorded distances, and rewards already earned stay intact. Checkpoints from different sim versions or path builds are never mixed.
 
@@ -88,6 +88,8 @@ Oncoming traffic uses the positive lane; trucks use the negative lane. The spawn
 
 Read `SimState.traffic`, `SimState.hazards`, `world.sampleRoad`, and `world.chunksAround`. `interpolate` is visual only: wheel spin, body roll, suspension. Collision bounds and hazard timing do not change with quality.
 
+Traffic paint, the once-per-run festive car, lamps, snow grooves and road wear are visual only. See [the asset ledger](game-assets.md) for local traffic models.
+
 ## Tests
 
 ```sh
@@ -96,21 +98,7 @@ pnpm exec vitest run tests/drive
 
 Coverage includes contract signatures, determinism, 10,000 seed windows, joins, GameHost half-open replay, JSON checkpoints, hazard escape proofs and trajectories, accessibility inputs, tap and hold inputs at 100 / 400 / 1000 ms, shoulder recovery, a scripted 500 m driver, concurrent isolated replays, a 600-tick performance batch, actual browser replay, and concurrent local claim/reserve/spend.
 
-## Browser replay, 24 December 2026
-
-Headless comparison of Node versus system Chrome, Playwright Chromium, Firefox and WebKit. Same seed `424242`, 360 authority ticks, identical input changes. Render schedules 30 / 60 / 120 only change frame cadence; authority stays 60 Hz.
-
-| Engine | User agent | Launch | Replay 30+60+120 |
-|---|---|---:|---:|
-| Node | Vitest host | — | baseline |
-| System Chrome | HeadlessChrome/157.0.0.0 | 342 ms | 29 ms |
-| Playwright Chromium | HeadlessChrome/161.0.8219.4 | 149 ms | 23 ms |
-| Firefox | Firefox/162.0 | 1136 ms | 25 ms |
-| WebKit | Safari/605.1.15 Version/27.2 | 233 ms | 23 ms |
-
-All engines and Node matched under `torq-sim-2`: `tick=360`, `highWaterMm=113700`, `crashed=true`, `crashReason=corridor`, `hash=4dbee151`. Frame counts: 30 Hz → 180 frames / 360 steps; 60 Hz → 360 / 360; 120 Hz → 720 frames with 360 interpolate-only frames. Bundle time 264 ms. The shared replay schedule holds steer `55` from tick 240 through 360, which is long enough to reach the far corridor edge.
-
-Limitations: headless Linux only; not a real-device or in-app Instagram run. App browser journeys belong to the release worker. Playwright MCP was not listed. WebKit needed host libraries after the browser binary install.
+Browser replay compares the same 60 Hz authority inputs at 30, 60 and 120 Hz render schedules in Node, system Chrome, Playwright Chromium, Firefox and WebKit. Install the pinned test browsers with `pnpm exec playwright install chromium firefox webkit` and run `pnpm exec vitest run tests/drive/browser-replay.test.ts`.
 
 ## Concurrent local rewards
 

@@ -460,6 +460,7 @@ export function finishRun(args: { subjectId: string; runId: string }):
       percent: number;
       crashed: boolean;
       verified: boolean;
+      projectedPlace: number | null;
     }
   | { ok: false; code: "NOT_FOUND" | "SIM_VERSION_MISMATCH" } {
   const run = getRun(args.runId);
@@ -480,6 +481,7 @@ export function finishRun(args: { subjectId: string; runId: string }):
     percent: run.mode === "practice" ? 0 : percentForDistanceMm(run.high_water_mm),
     crashed: run.crashed === 1,
     verified: run.mode !== "practice" && verified,
+    projectedPlace: run.mode === "drive" && verified ? projectedLeaderboardPlace(run.id, run.high_water_mm) : null,
   };
 }
 
@@ -568,6 +570,15 @@ export function getRunForSubject(subjectId: string, runId: string) {
       leaseExpiresAt: run.lease_expires_at,
     },
   };
+}
+
+function projectedLeaderboardPlace(runId: string, distanceMm: number): number {
+  // A new entry would be placed after existing ties. Don't count itself on retry.
+  const row = getLocalDb().prepare(
+    `SELECT COUNT(*) AS ahead FROM scores
+     WHERE moderation = 'approved' AND alias IS NOT NULL AND distance_mm >= ? AND run_id <> ?`,
+  ).get(distanceMm, runId) as { ahead: number };
+  return row.ahead + 1;
 }
 
 export function listLeaderboard(): Array<{ alias: string; distanceMm: number; createdAt: string }> {

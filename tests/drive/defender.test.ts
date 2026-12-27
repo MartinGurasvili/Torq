@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { Box3, Mesh, MeshStandardMaterial, Vector3 } from "three";
+import { Box3, Mesh, MeshStandardMaterial, SpotLight, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildDefender } from "@/game/render/createRenderer";
@@ -58,4 +58,28 @@ it("keeps the TORQ-90 artwork and fits four grounded wheels with independent spi
   expect(size.x).toBeLessThanOrEqual(1.9);
   expect(size.z).toBeGreaterThan(3.5);
   expect(size.z).toBeLessThanOrEqual(4.6);
+});
+
+it("lights the actual TORQ-90 lamp meshes and mounts the beam at the front lenses", async () => {
+  const rig = buildDefender(await loadTorq90());
+  const lamps = new Map<string, MeshStandardMaterial>();
+  const fronts = new Box3();
+  rig.body.traverse((part) => {
+    if (!(part instanceof Mesh) || !(part.material instanceof MeshStandardMaterial)) return;
+    lamps.set(part.material.name, part.material);
+    if (part.material.name === "Headlights_Mat1") fronts.expandByObject(part, true);
+  });
+  const front = lamps.get("Headlights_Mat1")!;
+  const rear = lamps.get("Taillights_Mat1")!;
+  expect(front.emissiveMap).toBeTruthy();
+  expect(rear.emissiveMap).toBeTruthy();
+  const beam = rig.body.children.find((part) => part instanceof SpotLight) as SpotLight;
+  expect(beam.position.z).toBeCloseTo(fronts.max.z);
+  expect(beam.target.position.z).toBeGreaterThan(beam.position.z);
+  rig.setLights(1, 0);
+  const running = rear.emissiveIntensity;
+  rig.setLights(1, 1);
+  expect(rear.emissiveIntensity).toBeGreaterThan(running);
+  expect(front.emissiveIntensity).toBeGreaterThan(1);
+  rig.dispose();
 });

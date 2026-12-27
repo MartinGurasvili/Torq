@@ -29,7 +29,7 @@ pnpm dev
 
 Open <http://localhost:3000>. No environment file is needed. The database is created and seeded in `data/` on first use.
 
-**The Expedition car model is not open source.** `public/game/bracken.glb` is included so the drive works from a fresh clone. It is a modified version of a model purchased on Sketchfab, and no open licence covers its reuse. See [Assets and licences](#assets-and-licences).
+**The Expedition car model is not open source.** `public/game/TORQ-90.glb` is included for local preview. See [Assets and licences](#assets-and-licences) for the hero car and the optional local traffic models.
 
 **Staff sign-in:** the first staff sign-in attempt, or `pnpm seed:local`, creates local accounts and writes their password and TOTP secrets to `data/local-staff-bootstrap.txt`. Never commit that file. See [docs/admin.md](docs/admin.md).
 
@@ -140,8 +140,9 @@ These settings don't affect audience reporting, which stays closed to live Insta
 
 | Asset | Source | Licence |
 |---|---|---|
-| Expedition car (`public/game/bracken.glb`) | Modified version of a model purchased on Sketchfab | No open licence. Don't reuse, extract or redistribute it. |
-| Pines, boulder, rocks, peak, traffic car, asphalt and snow textures | [Tevy](https://tevy.dev) | CC0 1.0 |
+| Expedition car (`public/game/TORQ-90.glb`) | Supplied by TORQ | Local preview; redistribution rights unconfirmed |
+| Pines, mossy rocks and asphalt texture | [Tevy](https://tevy.dev) | CC0 1.0 |
+| HDR sky, fir sapling and roadside boulder | [Poly Haven](https://polyhaven.com) | CC0 1.0 |
 | Basis Universal transcoder (`public/game/basis`) | [Binomial](https://github.com/BinomialLLC/basis_universal), via three.js | Apache 2.0 |
 | Logo, favicon and Field tee photographs | Supplied by TORQ | All rights reserved |
 | Images in `public/placeholders` | Made for this prototype | Placeholders, not TORQ photography |

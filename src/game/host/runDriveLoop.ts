@@ -86,6 +86,7 @@ export async function runDriveLoop(args: {
   let frame = 0;
   let stopped = false;
   let flushing: Promise<void> = Promise.resolve();
+  let chunkError: unknown;
 
   const captureBiome = shotMode ? params.get("capture") : null;
   const captureTarget = captureBiome ? BIOME_CAPTURE_MM[captureBiome] : undefined;
@@ -145,10 +146,12 @@ export async function runDriveLoop(args: {
     // The server accepts chunks in sequence. Start the next PUT only after the
     // previous one finishes, otherwise a fast frame can deliver seq+1 first.
     const request = flushing.then(async () => {
+      if (chunkError) throw chunkError;
       const response = await fetch(`/api/v1/runs/${args.run.id}/chunks/${sequence}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(chunk),
+        signal: AbortSignal.timeout(12_000),
       });
       const payload = (await response.json().catch(() => null)) as {
         error?: { code?: string };
@@ -157,11 +160,13 @@ export async function runDriveLoop(args: {
         stopped = true;
         cancelAnimationFrame(frame);
         args.onStaleSim?.();
+        return;
       }
+      if (!response.ok) throw new Error("Could not save drive progress");
     });
     flushing = request.then(
       () => undefined,
-      () => undefined,
+      (error) => { chunkError = error; },
     );
     return request;
   };
@@ -218,7 +223,7 @@ export async function runDriveLoop(args: {
     }
     if (impactAt !== undefined) {
       const seconds = Math.min(0.85, (now - impactAt) / 1000);
-      renderer.render(next, args.sim.interpolate(next, next, 1), world, { steer: lastInput.steer }, { crashSeconds: seconds });
+      renderer.render(next, args.sim.interpolate(next, next, 1), world, lastInput, { crashSeconds: seconds });
       if (seconds < 0.85) frame = requestAnimationFrame(tick);
       else args.onCrash(args.sim.creditedDistanceMm(next));
       return;
@@ -270,7 +275,7 @@ export async function runDriveLoop(args: {
       acc = 0;
     }
     const pose = args.sim.interpolate(prev, next, Math.min(1, acc / (1000 / 60)));
-    renderer.render(next, pose, world, { steer: lastInput.steer });
+    renderer.render(next, pose, world, lastInput);
     window.__torqDriveMetrics = renderer.metrics();
     window.__torqDriveTick = next.tick;
     const distanceMm = args.sim.creditedDistanceMm(next);
@@ -302,13 +307,14 @@ export async function runDriveLoop(args: {
     async stop() {
       stopped = true;
       cancelAnimationFrame(frame);
-      await sendChunk(next.tick);
-      await flushing;
       window.removeEventListener("resize", resize);
       window.visualViewport?.removeEventListener("resize", resize);
       observer?.disconnect();
       delete window.__torqDriveMetrics;
       delete window.__torqDriveTick;
+      await sendChunk(next.tick);
+      await flushing;
+      if (chunkError) throw chunkError;
       return { distanceMm: args.sim.creditedDistanceMm(next) };
     },
   };

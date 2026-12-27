@@ -89,10 +89,6 @@ export function step(state: SimState, input: SimInput, world: WorldView): SimSta
   const nextLat = state.vehicle.lateralMm + latVel;
   const nextSample = world.sampleRoad(nextS);
   const corridor = corridorHalfMm(nextSample);
-  const nextOnWall = absInt(nextLat) > nextSample.halfWidthMm;
-  // Dynamic acceleration & deceleration per stage — more grip and braking at each discount stage
-  let accel = surface.accelMmPerTick * (1 + (discount - 0) * 0.5 * Math.min(0.5, discount / 10));
-  let decel = Math.max(240, dragMmPerTick * (1 + (discount - 0) * 0.5 * Math.min(0.5, discount / 10)));
 
   let crashReason: string | null = null;
   let impactS = nextS;

@@ -301,13 +301,14 @@ test.describe("release browser matrix and integrated flows", () => {
     await page.keyboard.down(" ");
     await page.waitForTimeout(200);
     await page.keyboard.up(" ");
-    await page.getByRole("button", { name: "Pause" }).click();
-    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+    await page.keyboard.press("p");
+    const paused = page.locator(".expedition-paused");
+    await expect(paused).toBeVisible();
     const pausedHud = await page.locator(".expedition-hud").innerText();
     await page.waitForTimeout(500);
     expect(await page.locator(".expedition-hud").innerText()).toBe(pausedHud);
-    await page.getByRole("button", { name: "Resume" }).click();
-    await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+    await page.keyboard.press("p");
+    await expect(paused).toBeHidden();
     await expect
       .poll(async () => page.locator(".expedition-hud").innerText())
       .not.toBe(before);
@@ -324,11 +325,11 @@ test.describe("release browser matrix and integrated flows", () => {
     await startRenderedDrive(page);
     expect(await canvasColourCount(page)).toBeGreaterThan(20);
     await expect(page.locator(".expedition-hud")).toContainText("km/h");
-    const pause = page.getByRole("button", { name: "Pause" });
-    await expect(pause).toBeVisible();
-    const box = await pause.boundingBox();
-    expect(box, "Pause control box").toBeTruthy();
-    expect(box!.y + box!.height, "Pause stays inside the landscape viewport").toBeLessThanOrEqual(390);
+    const brake = page.getByRole("button", { name: "Brake" });
+    await expect(brake).toBeVisible();
+    const box = await brake.boundingBox();
+    expect(box, "Brake control box").toBeTruthy();
+    expect(box!.y + box!.height, "Brake stays inside the landscape viewport").toBeLessThanOrEqual(390);
     if (testInfo.project.name === "chrome") {
       await page.screenshot({
         path: `${MEDIA_DIR}/drive_landscape.png`,
@@ -340,8 +341,9 @@ test.describe("release browser matrix and integrated flows", () => {
     await disableWebGl(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/expedition");
-    await page.getByRole("button", { name: "Drive" }).click();
-    await expect(page.getByRole("link", { name: "Earn without driving" })).toBeVisible();
+    const fallback = page.locator(".expedition-start");
+    await expect(fallback.getByRole("button", { name: "Retry drive" })).toBeVisible();
+    await expect(fallback.getByRole("link", { name: "Earn without driving" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Shop" }).first()).toBeVisible();
     await page.goto("/shop");
     await expect(page.getByRole("heading", { name: "Shop" })).toBeVisible();
@@ -468,7 +470,7 @@ test.describe("release browser matrix and integrated flows", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await addSampleTee(page);
     await driveUntilPercent(page, 5);
-    await expect(page.getByText(/Run result · Alpine Pass/)).toBeVisible();
+    await expect(page.locator(".expedition-result")).toContainText("Leaderboard · projected");
     await applyBestReward(page, { percent: 5, total: "£38.00" });
     await expect(page.getByText("Field tee · sage · M")).toBeVisible();
   });

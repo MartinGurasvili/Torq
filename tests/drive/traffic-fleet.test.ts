@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { Group, Mesh, BoxGeometry } from "three";
+import { Group, Mesh, BoxGeometry, MeshStandardMaterial } from "three";
+import { genericTraffic, trafficPaint } from "@/game/render/trafficAppearance";
 import { trafficFleet } from "@/game/render/trafficFleet";
 
 const source = () => new Group().add(new Mesh(new BoxGeometry(2, 1, 4)));
@@ -44,4 +45,39 @@ it("handles denser legacy routes and keeps trucks out of the Christmas draw", ()
   expect(cars.take(10).name).not.toBe("porsche");
   expect(cars.take(11).name).not.toBe("porsche");
   expect(cars.take(12).name).toBe("porsche");
+});
+
+it("keeps a visible actor's paint stable on arrival reordering and isolates finishes", () => {
+  const golf = genericTraffic("golf");
+  const cars = trafficFleet({ golf, audi: genericTraffic("audi"), porsche: genericTraffic("porsche") });
+  const finish = (car: Group) => {
+    let paint: MeshStandardMaterial | undefined;
+    car.traverse((part) => {
+      if (part instanceof Mesh && part.material.name === "traffic-paint") paint = part.material;
+    });
+    return paint!;
+  };
+  const colors = new Set<number>();
+  const original = finish(golf);
+  for (let id = 1; id < 30; id++) {
+    cars.beginFrame(new Set([id]));
+    const car = cars.take(id);
+    const paint = finish(car);
+    expect(paint).not.toBe(original);
+    colors.add(paint.color.getHex());
+    cars.beginFrame(new Set([id, id + 100]));
+    cars.take(id + 100);
+    expect(cars.take(id)).toBe(car);
+    expect(finish(car)).toBe(paint);
+  }
+  expect(colors.size).toBeGreaterThan(1);
+  expect(original.color.getHex()).toBe(0xffffff);
+  expect(cars.group.children[0]?.getObjectsByProperty("name", "traffic-headlight")).toHaveLength(2);
+  cars.dispose();
+});
+
+it.each(["golf", "audi", "porsche"] as const)("assigns four repeatable paint finishes to %s", (model) => {
+  const paints = Array.from({ length: 60 }, (_, id) => trafficPaint(model, id));
+  expect(new Set(paints).size).toBe(4);
+  expect(trafficPaint(model, 41)).toBe(paints[41]);
 });

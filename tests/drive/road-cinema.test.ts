@@ -72,11 +72,50 @@ it("keeps fence posts on fixed stations when the camera advances", () => {
   expect(fenceStation(31000, 5) - fenceStation(31000, 4)).toBe(3200);
 });
 
-import { fracture } from "@/game/render/proceduralMaps";
+import { cracksIn, puddleDepth, puddleIn } from "@/game/render/roadWeathering";
 
-it("adds thin, tileable branching fissures rather than broad patches", () => {
-  const samples = Array.from({ length: 512 }, (_, i) => fracture(i / 512, 0.47));
-  expect(Math.max(...samples)).toBeGreaterThan(0.6);
-  expect(samples.filter(value => value > 0).length).toBeLessThan(24);
-  expect(fracture(0.36, 0)).toBeCloseTo(fracture(0.36, 1));
+it("keeps irregular puddles tied to world stations across road rebuilds", () => {
+  const cells = Array.from({ length: 36 }, (_, i) => puddleIn(i - 6));
+  const wet = cells.filter((mark) => mark !== null);
+  expect(wet.length).toBeGreaterThan(12);
+  expect(wet.length).toBeLessThan(cells.length);
+  expect(new Set(wet.map((mark) => mark.length.toFixed(1))).size).toBeGreaterThan(10);
+  const centers = wet.map((mark) => mark.edges(0.5).reduce((a, b) => a + b) / 2);
+  expect(Math.min(...centers)).toBeLessThan(0.3);
+  expect(Math.max(...centers)).toBeGreaterThan(0.7);
+  expect(puddleIn(5)?.edges(0.4)).toEqual(cells[11]?.edges(0.4));
+  for (const mark of wet) {
+    const [left, right] = mark.edges(0);
+    expect(left).toBeCloseTo(right);
+    expect(mark.edges(0.32)).not.toEqual(mark.edges(0.68));
+    expect(mark.edges(1 + 1e-12).every(Number.isFinite)).toBe(true);
+  }
+});
+
+it("varies thin road cracks and joins forks to the parent ribbon", () => {
+  const cells = Array.from({ length: 32 }, (_, i) => cracksIn(i));
+  expect(cells.some((marks) => marks.length === 0)).toBe(true);
+  expect(cells.some((marks) => marks.length === 1)).toBe(true);
+  const forks = cells.filter((marks): marks is [typeof marks[number], typeof marks[number]] => marks.length === 2);
+  expect(forks.length).toBeGreaterThan(0);
+  for (const [main, fork] of forks) {
+    const edges = main.edges((fork.start - main.start) / main.length);
+    expect(fork.edges(0)[0]).toBeCloseTo((edges[0] + edges[1]) / 2);
+  }
+  for (const mark of cells.flat()) {
+    const [left, right] = mark.edges(0.5);
+    expect(right - left).toBeGreaterThan(0);
+    expect(right - left).toBeLessThan(0.009);
+    expect(mark.edges(1 + 1e-12).every(Number.isFinite)).toBe(true);
+  }
+});
+
+it("detects wheel wetness against the same feathered edges used for pond geometry", () => {
+  const mark = Array.from({ length: 10 }, (_, cell) => puddleIn(cell)).find((candidate) => candidate !== null)!;
+  const [left, right] = mark.edges(0.5);
+  const station = mark.start + mark.length * 0.5;
+  expect(puddleDepth(mark, station, (left + right) / 2)).toBeGreaterThan(0.3);
+  expect(puddleDepth(mark, station, left - 0.005)).toBe(0);
+  expect(puddleDepth(mark, station, right + 0.005)).toBe(0);
+  expect(puddleDepth(mark, mark.start - 0.1, 0.5)).toBe(0);
 });

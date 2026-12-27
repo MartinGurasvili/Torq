@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import { impactMotion, fallenPine, wetRoad } from "./roadEffects";
+import { alpineSky } from "./alpineSky";
+import { renderScale } from "./renderScale";
 import { previewOrbit, projectCarBox } from "./chaseCamera";
 import { villageAt } from "./routeDetail";
 import { passLight } from "./passLight";
 import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
-import type { SimState, VisualPose, WorldView } from "@/contracts/sim";
+import type { SimInput, SimState, VisualPose, WorldView } from "@/contracts/sim";
 import { HAZARDS, BIOMES, CAPE_SEED, EXPEDITION_4X4 } from "@/game/definitions";
 import { placeChaseCamera, roadChaseFollow, type CarScreenBox } from "@/game/render/chaseCamera";
-import { tyreTrails } from "./tyreTrails";
+import { trafficTyreTrails, tyreTrails } from "./tyreTrails";
 import { winterAt, speedLens, fallAngle, SNOWLINE_M } from "./alpine";
 import { winterScene } from "./winterScene";
 import { createRoadside } from "@/game/render/coastScene";
@@ -57,7 +59,7 @@ export const EXPOSURE = 0.94;
 
 export type RendererHandle = {
   resize: (width: number, height: number) => void;
-  render: (state: SimState, pose: VisualPose, world: WorldView, visual?: { steer: number }, motion?: { preview?: number; crashSeconds?: number }) => void;
+  render: (state: SimState, pose: VisualPose, world: WorldView, visual?: SimInput, motion?: { preview?: number; crashSeconds?: number }) => void;
   metrics: () => { triangles: number; calls: number; frameMs: number };
   dispose: () => void;
 };
@@ -65,7 +67,7 @@ export type RendererHandle = {
 declare global {
   interface Window {
     __torqCarScreen?: CarScreenBox;
-    __torqRoadDebug?: { sMm: number; wallSide: number; seaSide: number; heading: number; curvature: number; fov: number; blur: number; snow: number; night: number; tracks?: boolean; spray?: number };
+    __torqRoadDebug?: { sMm: number; wallSide: number; seaSide: number; heading: number; curvature: number; fov: number; blur: number; snow: number; night: number; tracks?: boolean; spray?: number; wetWheels?: number; planarReflection?: boolean };
     __torqTraffic?: { id: number; model: string; sMm: number }[];
     __torqHazards?: Array<{
       id: number;
@@ -434,6 +436,9 @@ export function buildDefender(source: THREE.Group) {
   const model = cloneModel(source);
   // Clone only the affected shared finishes, leaving the source GLB untouched.
   const finishes = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+  const headlamps = new Set<THREE.MeshStandardMaterial>();
+  const brakeLamps = new Set<THREE.MeshStandardMaterial>();
+  const frontLens: THREE.Mesh[] = [];
   model.traverse(part => {
     if (!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshStandardMaterial)) return;
     const original = part.material;
@@ -441,7 +446,9 @@ export function buildDefender(source: THREE.Group) {
     const bodyPaint = original.name === "BodyColour_Mat1";
     const glass = original.name === "Glass_Y_Mat1";
     const tyre = original.name === "RAM_1500TRX_2021_Wheel1A_3D_3DWheel2A_Material";
-    if (!roof && !bodyPaint && !glass && !tyre && original.name !== "BrakesColour_Mat1") return;
+    const headlamp = original.name === "Headlights_Mat1";
+    const brakeLamp = original.name === "Taillights_Mat1";
+    if (!roof && !bodyPaint && !glass && !tyre && !headlamp && !brakeLamp && original.name !== "BrakesColour_Mat1") return;
     let paint = finishes.get(original);
     if (!paint) {
       paint = original.clone();
@@ -457,6 +464,11 @@ export function buildDefender(source: THREE.Group) {
       } else if (glass) {
         paint.envMapIntensity = 1.6;
         paint.roughness = 0.08;
+      } else if (headlamp || brakeLamp) {
+        paint.emissive.setHex(headlamp ? 0xffefcf : 0xff3020);
+        paint.emissiveMap = paint.emissiveMap ?? paint.map;
+        paint.emissiveIntensity = headlamp ? 1.3 : 0.18;
+        (headlamp ? headlamps : brakeLamps).add(paint);
         paint.opacity = 0.34;
       } else {
         // This export packs extra texture data in the tyre and brake alpha.
@@ -469,6 +481,7 @@ export function buildDefender(source: THREE.Group) {
       finishes.set(original, paint);
     }
     part.material = paint;
+    if (headlamp) frontLens.push(part);
   });
   root.add(body);
   body.add(model);
@@ -480,6 +493,16 @@ export function buildDefender(source: THREE.Group) {
   model.scale.setScalar(scale);
   model.position.set(-center.x, -bounds.min.y, -center.z).multiplyScalar(scale);
   root.updateMatrixWorld(true);
+
+  const lensBounds = new THREE.Box3();
+  for (const part of frontLens) lensBounds.expandByObject(part, true);
+  const beam = new THREE.SpotLight(0xffefd7, 0, 37, 0.29, 0.72, 2);
+  if (!lensBounds.isEmpty()) {
+    lensBounds.getCenter(beam.position);
+    beam.position.z = lensBounds.max.z;
+    beam.target.position.set(0, -0.5, beam.position.z + 24);
+    body.add(beam, beam.target);
+  }
 
   const wheels: WheelRig[] = [];
   for (const axle of ["Front", "Rear"]) {
@@ -502,11 +525,22 @@ export function buildDefender(source: THREE.Group) {
       wheels.push({ node, steer, restY: steer.position.y, front: axle === "Front" });
     }
   }
-  return { root, body, wheels, dispose: () => finishes.forEach(paint => paint.dispose()) };
+  return {
+    root, body, wheels,
+    setLights(night: number, braking: number) {
+      for (const lamp of headlamps) lamp.emissiveIntensity = 1.3 + night * 1.7;
+      for (const lamp of brakeLamps) lamp.emissiveIntensity = 0.18 + night * 0.45 + braking * 2.9;
+      beam.intensity = 12 + night * 265;
+    },
+    dispose() {
+      beam.dispose();
+      finishes.forEach(paint => paint.dispose());
+    },
+  };
 }
 
-function qualityFor(width: number, height: number) {
-  const phone = Math.min(width, height) <= 500 || width <= 430;
+function qualityFor(width: number, height: number, handheld: boolean) {
+  const phone = handheld || Math.min(width, height) <= 500 || width <= 430;
   return {
     phone,
     dprCap: phone ? 1 : 1.5,
@@ -524,7 +558,6 @@ type LiveProp = {
   sMm: number;
   lateralMm: number;
   scale: number;
-  born: number;
 };
 
 function shoulderLateral(world: WorldView, sMm: number, lateralMm: number) {
@@ -541,9 +574,14 @@ function shoulderLateral(world: WorldView, sMm: number, lateralMm: number) {
   return sign * mag;
 }
 
-export async function createRenderer(canvas: HTMLCanvasElement): Promise<RendererHandle> {
+export async function createRenderer(
+  canvas: HTMLCanvasElement,
+  onProgress?: (label: string) => void,
+): Promise<RendererHandle> {
   const parent = canvas.parentElement;
-  let quality = qualityFor(parent?.clientWidth ?? 390, parent?.clientHeight ?? 640);
+  const handheld = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 900;
+  let quality = qualityFor(parent?.clientWidth ?? 390, parent?.clientHeight ?? 640, handheld);
+  // AA is applied to the scene pass; the final output is a full-screen quad.
   const options = { canvas, antialias: false, alpha: false };
   const renderer = "gpu" in navigator && navigator.gpu
     ? new (await import("three/webgpu")).WebGPURenderer(options)
@@ -558,10 +596,12 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = EXPOSURE;
 
+  onProgress?.("Loading the car and terrain");
   const assets: GameAssets = await loadGameAssets(renderer).catch((error) => {
     renderer.dispose();
     throw error;
   });
+  onProgress?.("Preparing the first frame");
   const lookFx = createDriveLook({
     renderer,
     phone: quality.phone,
@@ -582,7 +622,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   scene.environment = panorama;
   scene.environmentIntensity = 0.68;
   scene.backgroundIntensity = 0.78;
-  scene.background = panorama;
+  const sky = alpineSky(scene, quality.phone, !!legacy);
 
   const camera = new THREE.PerspectiveCamera(52, 1, 0.12, 1_400);
 
@@ -613,9 +653,6 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const vehicle = buildDefender(assets.defender);
   scene.add(vehicle.root);
   vehicle.root.traverse(node => node.layers.enable(1));
-  const tailLight = new THREE.PointLight(0xff4731, 0, 4.4, 2);
-  tailLight.position.set(0,0.66,-2.26);
-  vehicle.root.add(tailLight);
   hemi.layers.enable(1);
   sun.layers.enable(1);
   // Soft occlusion at the tyres, also present on phones without shadow maps.
@@ -717,8 +754,13 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const roadside = createRoadside(scene, quality.phone);
   const winter = winterScene(scene, quality.phone, reduced, assets.mountains);
-  const pipeline = renderer instanceof THREE.WebGLRenderer || reduced ? null
-    : (await import("./speedPipeline")).speedPipeline(renderer, scene, camera);
+  const constrained = (navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+  const screenReflections = !quality.phone && !constrained && renderer.coordinateSystem === THREE.WebGPUCoordinateSystem;
+  const pipeline = renderer instanceof THREE.WebGLRenderer ? null
+    : (await import("./speedPipeline")).speedPipeline(renderer, scene, camera, screenReflections);
+  let scaler = renderScale(quality.phone || constrained ? "compact" : "full");
+  pipeline?.setScale(scaler.value);
   const fog = new THREE.Fog(0xc5d7ed, 55, 200);
   scene.fog = fog;
   const dusk = new THREE.Color(0xffbc96), moon = new THREE.Color(0x87acfb);
@@ -726,6 +768,12 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const shadowBlue = new THREE.Color(0x526ea4);
   let lensSpeed = 180, followLat = 0, baseFov = 52;
   const fleet = trafficFleet(assets.traffic);
+  const lastTraffic = new Map<number, {
+    car: THREE.Group; time: number; station: number; lateral: number; velocity: number; oncoming: boolean;
+  }>();
+  const frustum = new THREE.Frustum();
+  const viewProjection = new THREE.Matrix4();
+  const bound = new THREE.Sphere();
   const hazardGroup = new THREE.Group();
   scene.add(fleet.group, hazardGroup);
 
@@ -751,7 +799,6 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const rocksPool = makePool(scene, assets.rocks, 16, true);
   const liveProps = new Map<string, LiveProp>();
   const drawnPropKeys = new Set<string>();
-  let propsReady = false;
   let currentWorld: WorldView | undefined;
   let lastStation = 0;
   let bodyRoll = 0;
@@ -785,7 +832,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const rearContacts = vehicle.wheels.filter(w => !w.front).map(() => new THREE.Object3D());
   vehicle.root.add(...rearContacts);
   const tracks = tyreTrails(scene, rearContacts);
-  const puddles = wetRoad(renderer, scene, quality.phone);
+  const trafficTracks = trafficTyreTrails(scene);
+  const puddles = wetRoad(renderer, scene, quality.phone, screenReflections);
   let lastRoadKey = "";
   let steerVisual = 0;
   let lastFrame = performance.now();
@@ -796,7 +844,6 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const fallenRocks = Array.from({ length: 3 }, () => cloneModel(assets.boulder));
   hazardGroup.add(...fallenTrees, ...fallenRocks);
   let warm = false;
-  const fogFar = 520;
 
   const writeInstance = (x: number, y: number, z: number, yaw: number, scale: number) => {
     dummy.position.set(x, y, z);
@@ -830,8 +877,14 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
 
   return {
     resize(width, height) {
-      quality = qualityFor(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.dprCap));
+      const previousPhone = quality.phone;
+      quality = qualityFor(width, height, handheld);
+      if (previousPhone !== quality.phone) {
+        scaler = renderScale(quality.phone || constrained ? "compact" : "full");
+        pipeline?.setScale(scaler.value);
+        lastRoadKey = "";
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.dprCap) * (pipeline ? 1 : scaler.value));
       renderer.shadowMap.enabled = quality.shadows;
       sun.castShadow = quality.shadows;
       renderer.setSize(width, height, false);
@@ -853,10 +906,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       if (world !== currentWorld || pose.sMm < lastStation - 1_000) {
         currentWorld = world;
         tracks.reset();
+        trafficTracks.reset();
         fleet.reset();
+        lastTraffic.clear();
         fallStarts.clear();
         liveProps.clear();
-        propsReady = false;
         lastRoadKey = "";
         steerVisual = bodyRoll = bodyPitch = 0;
         lensSpeed = lastSpeed = pose.speedMmPerTick;
@@ -866,6 +920,16 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       const now = performance.now();
       frameMs = now - lastFrame;
       lastFrame = now;
+      const scale = scaler.sample(frameMs, pose.speedMmPerTick > 0 && !motion?.preview);
+      pipeline?.setScale(scale);
+      const renderScaleLabel = scale.toFixed(2);
+      if (canvas.dataset.renderScale !== renderScaleLabel) {
+        canvas.dataset.renderScale = renderScaleLabel;
+        if (!pipeline) {
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.dprCap) * scale);
+          lookFx.resize(canvas.clientWidth, canvas.clientHeight);
+        }
+      }
       const car = roadPoint(world, pose.sMm, pose.lateralMm);
       const { snow, sunset, night } = winterAt(pose.sMm);
       const credited = state.vehicle.highWaterMm;
@@ -962,19 +1026,20 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         Math.sin(sunEl),
         Math.cos(sunEl) * Math.cos(sunAz),
       ).normalize();
+      sky.update(camera, lookFx.uniforms.sunDir, sunset, night, reduced ? 0 : dt, quality.phone || constrained);
 
       fog.color.setHex(0xc8d9e8).lerp(sunsetFog, sunset).lerp(nightFog, night);
       fog.near = 42 - 19 * snow;
       fog.far = (quality.phone ? 158 : 206) - 54 * snow;
       lookFx.setFog(fog.color.getHex(), FOG_DENSITY * (1 + snow));
       scene.backgroundIntensity = 0.83 - sunset * 0.32 - night * 0.49;
-      scene.environmentIntensity = 0.95 - sunset * 0.18 - night * 0.38;
+      scene.environmentIntensity = 0.9 - sunset * 0.13 - night * 0.67;
       hemi.color.setHex(0xdceaff).lerp(shadowBlue, night);
       hemi.groundColor.setHex(0xb2c5da).lerp(nightFog, night);
-      hemi.intensity = 1.25 - 0.37 * night;
-      tailLight.intensity = night * 0.74 + Math.min(1,Math.max(0,deceleration / 6)) * 1.5;
+      hemi.intensity = 1.25 - 1.02 * night;
+      vehicle.setLights(night, THREE.MathUtils.clamp((visual?.brake ?? 0) / 100, 0, 1));
       sun.color.setHex(0xffe0bb).lerp(dusk, sunset).lerp(moon, night);
-      sun.intensity = 2.04 - 0.38 * sunset - 1.12 * night;
+      sun.intensity = 2.04 - 0.38 * sunset - 1.52 * night;
       roadside.update(world, pose.sMm);
       winter.update(world, pose.sMm, camera, car, dt, speedNorm);
 
@@ -1027,54 +1092,60 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         cliffMat.color.setHex(0xd8e6fb);
       }
 
+      let wetWheels = 0;
+      if (!packed && speedNorm > 0.1) {
+        for (const wheel of vehicle.wheels) {
+          const x = wheel.steer.position.x;
+          const wheelStation = pose.sMm + wheel.steer.position.z * 1000;
+          const lateral = pose.lateralMm - x * 1000;
+          const contact = roadPoint(world, wheelStation, lateral);
+          const across = 0.5 + lateral / (contact.halfWidthM * 2000);
+          const wetness = puddles.contact(wheelStation / 1000, across);
+          if (wetness > 0) wetWheels++;
+          winter.waterSpray(contact, camera, wheelStation / 1150, speedNorm, wetness, Math.sign(x));
+        }
+      }
+      if (window.__torqRoadDebug) window.__torqRoadDebug.wetWheels = wetWheels;
+
       shoulderMat.color.setHex(0xdcdeeb);
       roadMat.color.setScalar(0.5);
       roadMat.roughness = 0.72 + 0.24 * snow;
 
-      const camPos = camera.position;
-      for (const chunk of world.chunksAround(pose.sMm, 50_000, 180_000)) {
+      for (const chunk of world.chunksAround(pose.sMm, 108_000, 210_000)) {
         for (const prop of chunk.props) {
           const key = `${prop.kind}:${prop.sMm}:${prop.lateralMm}`;
           if (liveProps.has(key)) {
             continue;
           }
           const lat = shoulderLateral(world, prop.sMm, prop.lateralMm);
-          const point = roadPoint(world, prop.sMm, lat);
-          const dist = Math.hypot(point.x - camPos.x, point.y - camPos.y, point.z - camPos.z);
-          if (propsReady && dist < fogFar * 0.15 && prop.sMm > pose.sMm - 8_000) {
-            continue;
-          }
           liveProps.set(key, {
             key,
             kind: prop.kind,
             sMm: prop.sMm,
             lateralMm: lat,
             scale: prop.scaleMilli / 1000,
-            born: now,
           });
         }
       }
-      for (const [key, prop] of liveProps) {
+      camera.updateMatrixWorld();
+      viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(viewProjection, renderer.coordinateSystem);
+      const propInView = (prop: LiveProp) => {
         const point = roadPoint(world, prop.sMm, prop.lateralMm);
-        const behind = prop.sMm < pose.sMm - 48_000;
-        const projected = new THREE.Vector3(point.x, point.y + 2, point.z).project(camera);
-        const inView = projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 1.15 && Math.abs(projected.y) < 1.15;
-        if (behind && !inView) {
-          liveProps.delete(key);
-        }
+        bound.center.set(point.x, point.y + (prop.kind === "pine" ? 3.8 : 0.9), point.z);
+        bound.radius = (prop.kind === "pine" ? 6.5 : 2.8) * Math.max(0.7, prop.scale);
+        return frustum.intersectsSphere(bound);
+      };
+      for (const [key, prop] of liveProps) {
+        const distance = Math.abs(prop.sMm - pose.sMm);
+        if (distance > 340_000 || (prop.sMm < pose.sMm - 110_000 && !propInView(prop))) liveProps.delete(key);
       }
-      propsReady = true;
 
       let pines = 0;
       let snowPines = 0;
       let boulders = 0;
       let moss = 0;
       let postCount = 0;
-      const propInView = (prop: LiveProp) => {
-        const point = roadPoint(world, prop.sMm, prop.lateralMm);
-        const projected = new THREE.Vector3(point.x, point.y + 2, point.z).project(camera);
-        return projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 1.2 && Math.abs(projected.y) < 1.2;
-      };
       const visible = new Set([...liveProps.values()].filter(propInView));
       const rankedProps = [...liveProps.values()].sort((a, b) => {
         const aKeep = drawnPropKeys.has(a.key) && visible.has(a) ? 0 : 1;
@@ -1104,7 +1175,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       }
       const nextDrawn = new Set<string>();
       for (const prop of rankedProps) {
-        if (prop.sMm > pose.sMm + (quality.phone ? 110_000 : 170_000)) continue;
+        if (!visible.has(prop) && Math.abs(prop.sMm-pose.sMm) > (quality.phone ? 110_000 : 170_000)) continue;
         const point = roadPoint(world, prop.sMm, prop.lateralMm);
         if (prop.kind === "pine" && pines + snowPines < quality.pineBudget) {
           nextDrawn.add(prop.key);
@@ -1167,18 +1238,41 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
             node.frustumCulled = false;
           });
         }
-        puddles.reflect(camera, snow, packed);
+        puddles.reflect(camera, snow, packed, vehicle.root);
         if (pipeline) pipeline.render(0);
         else lookFx.render(scene, camera, 0);
         for (const node of culled) node.frustumCulled = true;
         warm = true;
       }
-      fleet.beginFrame();
+      trafficTracks.update(world, state.traffic, creditOriginM);
+      const activeTraffic = new Set(state.traffic.map((actor) => actor.id));
+      for (const [id, entry] of lastTraffic) {
+        if (activeTraffic.has(id)) continue;
+        const age = now - entry.time;
+        const coast = roadPoint(world, entry.station + entry.velocity * Math.min(age, 1800), entry.lateral);
+        entry.car.position.set(coast.x, coast.y + 0.055, coast.z);
+        entry.car.rotation.y = coast.heading + (entry.oncoming ? Math.PI : 0);
+        bound.center.copy(entry.car.position);
+        bound.radius = 3.4;
+        if (age < 1800 && frustum.intersectsSphere(bound) &&
+          bound.center.distanceToSquared(camera.position) < fog.far ** 2) {
+          activeTraffic.add(id);
+        } else lastTraffic.delete(id);
+      }
+      fleet.beginFrame(activeTraffic);
+      for (const id of activeTraffic) {
+        const entry = lastTraffic.get(id);
+        if (entry) entry.car.visible = true;
+      }
       window.__torqTraffic = state.traffic.map(actor => {
         const car = fleet.take(actor.id, actor.kind);
         const point = roadPoint(world, actor.sMm, actor.lateralMm);
         car.position.set(point.x, point.y + 0.055, point.z);
         car.rotation.y = point.heading + (actor.kind === "oncoming" ? Math.PI : 0);
+        const previous = lastTraffic.get(actor.id);
+        const velocity = previous && now > previous.time
+          ? THREE.MathUtils.clamp((actor.sMm - previous.station) / (now - previous.time), -42, 42) : 0;
+        lastTraffic.set(actor.id, { car, time: now, station: actor.sMm, lateral: actor.lateralMm, velocity, oncoming: actor.kind === "oncoming" });
         return { id: actor.id, model: car.name, sMm: actor.sMm };
       });
       for (const obj of hazardGroup.children) obj.visible = false;
@@ -1236,7 +1330,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       const shadowUpdates = sun.shadow.autoUpdate;
       sun.shadow.autoUpdate = false;
       try {
-        puddles.reflect(camera, snow, packed);
+        const reflected = puddles.reflect(camera, snow, packed, vehicle.root);
+        if (window.__torqRoadDebug) window.__torqRoadDebug.planarReflection = reflected;
       } finally {
         sun.shadow.autoUpdate = shadowUpdates;
       }
@@ -1266,6 +1361,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       edges.geometry.dispose();
       lineMat.dispose();
       tracks.dispose();
+      trafficTracks.dispose();
       puddles.dispose();
       trunk.dispose();
       bark.dispose();
@@ -1273,13 +1369,13 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       roadside.dispose();
       winter.dispose();
       pipeline?.dispose();
+      sky.dispose();
       panorama.dispose();
       contactShadow.geometry.dispose();
       contactShadow.material.dispose();
       shadeMap.dispose();
       sun.shadow.dispose();
       vehicle.dispose();
-      tailLight.dispose();
       posts.dispose();
       postGeo.dispose();
       postMat.dispose();

@@ -332,7 +332,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, torqFogColor, clamp(torqFog, 0.0, 0.92)
       args.renderer,
       new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
-        samples: 0,
+        samples: phone ? 2 : 4,
       }),
     );
     composer.setPixelRatio(args.renderer.getPixelRatio());

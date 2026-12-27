@@ -2,210 +2,136 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export function Confetti() {
+type ConfettiParticle = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  width: number;
+  height: number;
+  color: string;
+  rotation: number;
+  rotSpeed: number;
+  tilt: number;
+  tiltSpeed: number;
+  alpha: number;
+  decay: number;
+};
+
+// Warm archival TORQ celebratory palette: brushed amber, ivory, alpine sage, forest, terracotta.
+const CONFETTI_COLORS = [
+  "#e9b968",
+  "#f4d28b",
+  "#fcf8ee",
+  "#7da887",
+  "#2f6f4f",
+  "#c46a2d",
+  "#d8cfbc",
+] as const;
+
+export function Confetti({ durationMs = 3400 }: { durationMs?: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [showing, setShowing] = useState(false);
+  const [showing, setShowing] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  });
 
   useEffect(() => {
-    if (showing) {
-      startConfetti();
-    } else {
-      stopConfetti();
-    }
-  }, [showing]);
+    if (!showing) return;
 
-  function startConfetti() {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const context = canvas.getContext("2d");
+    if (!context) return;
 
-    // Resize canvas
     const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * window.devicePixelRatio;
-    canvas.height = rect.height * window.devicePixelRatio;
-    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-    canvas.style.width = rect.width + "px";
-    canvas.style.height = rect.height + "px";
+    const width = rect.width || window.innerWidth;
+    const height = rect.height || window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Colors - green gradient
-    const colors = [
-      "#7eff98",
-      "#75f892",
-      "#6ef68d",
-      "#6df487",
-      "#64f282",
-      "#5bf07d",
-      "#58ee79",
-      "#4eeb74",
-      "#45e96f",
-      "#3edc6a",
-      "#36d264",
-      "#2dd05f",
+    const particleCount = Math.min(130, Math.max(64, Math.floor(width * 0.1)));
+    const origins = [
+      { x: width * 0.28, y: height * 0.38 },
+      { x: width * 0.5, y: height * 0.3 },
+      { x: width * 0.72, y: height * 0.38 },
     ];
 
-    const particles = [];
-    const particleCount = Math.floor(rect.width * 0.15); // ~15% of screen area
-
-    for (let i = 0; i < particleCount; i++) {
-      particles.push({
-        x: Math.random() * rect.width,
-        y: Math.random() * rect.height,
-        vx: (Math.random() - 0.5) * 1.5,
-        vy: Math.random() * 1.2 + 0.5,
-        size: Math.random() * 4 + 2,
-        color: colors[Math.floor(Math.random() * colors.length)],
+    const particles: ConfettiParticle[] = Array.from({ length: particleCount }, (_, idx) => {
+      const origin = origins[idx % origins.length]!;
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.45;
+      const speed = 4.2 + Math.random() * 6.8;
+      return {
+        x: origin.x + (Math.random() - 0.5) * 36,
+        y: origin.y + (Math.random() - 0.5) * 24,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 1.2,
+        width: 5 + Math.random() * 5,
+        height: 3 + Math.random() * 4,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)] ?? CONFETTI_COLORS[0],
         rotation: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.1,
-        alpha: Math.random() * 0.8 + 0.2,
-        decay: Math.random() * 0.01 + 0.002,
-        twinkle: Math.random() * Math.PI * 2,
-      });
-    }
+        rotSpeed: (Math.random() - 0.5) * 0.16,
+        tilt: Math.random() * Math.PI * 2,
+        tiltSpeed: 0.08 + Math.random() * 0.14,
+        alpha: 0.92 + Math.random() * 0.08,
+        decay: 0.0038 + Math.random() * 0.0035,
+      };
+    });
 
-    let animationId: number;
+    let animationId = 0;
 
     function animate() {
-      ctx.clearRect(0, 0, rect.width, rect.height);
+      if (!context) return;
+      context.clearRect(0, 0, width, height);
       let active = false;
 
       for (const p of particles) {
+        if (p.alpha <= 0 || p.y > height + 24) continue;
         active = true;
         p.x += p.vx;
         p.y += p.vy;
-        p.vy += 0.015; // gravity
-        p.vx *= 0.995; // air resistance
+        p.vy += 0.14;
+        p.vx *= 0.985;
+        p.vy *= 0.992;
         p.rotation += p.rotSpeed;
+        p.tilt += p.tiltSpeed;
         p.alpha -= p.decay;
-        p.twinkle += 0.1;
-        const twinkle = Math.sin(p.twinkle) * 0.02;
 
-        ctx.globalAlpha = Math.max(0, p.alpha) + twinkle;
-        ctx.fillStyle = p.color;
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation);
-        ctx.beginPath();
-        ctx.rect(-p.size / 2, -p.size / 2, p.size, p.size);
-        ctx.fill();
-        ctx.restore();
+        const alpha = Math.min(1, Math.max(0, p.alpha));
+        if (alpha <= 0) continue;
+
+        const flutter = Math.max(0.22, Math.abs(Math.cos(p.tilt)));
+        context.globalAlpha = alpha;
+        context.fillStyle = p.color;
+        context.save();
+        context.translate(p.x, p.y);
+        context.rotate(p.rotation);
+        context.fillRect(-p.width / 2, (-p.height * flutter) / 2, p.width, p.height * flutter);
+        context.restore();
       }
 
       if (active) {
         animationId = requestAnimationFrame(animate);
       } else {
-        cancelAnimationFrame(animationId);
+        setShowing(false);
       }
     }
 
     animationId = requestAnimationFrame(animate);
-
-    // Auto stop after 2.5 seconds
-    setTimeout(() => {
+    const stopTimer = window.setTimeout(() => {
       setShowing(false);
-    }, 2500);
-  }
+    }, durationMs);
 
-  function stopConfetti() {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    const particles = [];
-    const rect = canvas.getBoundingClientRect();
-    const particleCount = Math.floor(rect.width * 0.15);
-
-    for (let i = 0; i < particleCount; i++) {
-      particles.push({
-        x: Math.random() * rect.width,
-        y: Math.random() * rect.height,
-        vx: (Math.random() - 0.5) * 1.5,
-        vy: Math.random() * 1.2 + 0.5,
-        size: Math.random() * 4 + 2,
-        color: [
-          "#7eff98",
-          "#75f892",
-          "#6ef68d",
-          "#6df487",
-          "#64f282",
-          "#5bf07d",
-          "#58ee79",
-          "#4eeb74",
-          "#45e96f",
-          "#3edc6a",
-          "#36d264",
-          "#2dd05f",
-        ][Math.floor(Math.random() * 12)],
-        rotation: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.1,
-        alpha: Math.random() * 0.8 + 0.2,
-        decay: Math.random() * 0.01 + 0.002,
-        twinkle: Math.random() * Math.PI * 2,
-      });
-    }
-
-    let animationId;
-
-    function animate() {
-      ctx.clearRect(0, 0, rect.width, rect.height);
-      let active = false;
-
-      for (const p of particles) {
-        active = true;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.015;
-        p.vx *= 0.995;
-        p.rotation += p.rotSpeed;
-        p.alpha -= p.decay;
-        p.twinkle += 0.1;
-        const twinkle = Math.sin(p.twinkle) * 0.02;
-
-        ctx.globalAlpha = Math.max(0, p.alpha) + twinkle;
-        ctx.fillStyle = p.color;
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation);
-        ctx.beginPath();
-        ctx.rect(-p.size / 2, -p.size / 2, p.size, p.size);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      if (active) {
-        animationId = requestAnimationFrame(animate);
-      } else {
-        cancelAnimationFrame(animationId);
-      }
-    }
-
-    animationId = requestAnimationFrame(animate);
-
-    setTimeout(() => {
+    return () => {
       cancelAnimationFrame(animationId);
-      ctx.clearRect(0, 0, rect.width, rect.height);
-    }, 2500);
-  }
+      window.clearTimeout(stopTimer);
+      context.clearRect(0, 0, width, height);
+    };
+  }, [showing, durationMs]);
 
   if (!showing) return null;
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className="confetti-canvas"
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        width: "100vw",
-        height: "100vh",
-        pointerEvents: "none",
-        zIndex: 100,
-        overflow: "hidden",
-      }}
-    />
-  );
+  return <canvas ref={canvasRef} className="confetti-canvas" aria-hidden="true" />;
 }

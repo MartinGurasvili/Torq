@@ -96,7 +96,7 @@ describe("shop integration handshake", () => {
       runId: "run_commerce_15",
       percent: 15,
       distanceMm: 3_000_000,
-      expiresAt: "2026-12-26T14:00:00.000Z",
+      expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
     });
     const bagAfterAdd = getBagForSubject(guest.subject.id);
     const applied = applyEntitlementToBag({

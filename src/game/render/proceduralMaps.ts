@@ -213,64 +213,7 @@ export function makeTerrainMaps(size: number): SurfaceMaps {
   );
 }
 
-// A wandering joint and a shorter fork. Both ends meet at the tile seam.
-export function fracture(u: number, v: number) {
-  const path = 0.24 + fbm(3, v * 6, 5, 6, 6) * 0.31;
-  const joint = Math.abs(u - path);
-  const fork = v > 0.35 && v < 0.63 ? Math.abs(u - path - (v - 0.35) * 0.56) : 1;
-  return Math.max(0, 1 - Math.min(joint, fork * 1.45) / 0.005);
-}
-
-export function makeRoadMaps(kind: "tarmac" | "gravel" | "mud" | "ice" | "shoulder", size: number): SurfaceMaps {
-  if (kind === "gravel") {
-    return packSurface(
-      size,
-      (u, v) => {
-        const h = fbm(u * 14, v * 14, 5, 14, 14);
-        const pebble = fbm(u * 46, v * 46, 3, 46, 46);
-        return [158 + h * 16, 140 + pebble * 12, 112 + h * 8];
-      },
-      16,
-      5,
-      0.35,
-      (h) => 0.82 + h * 0.12,
-      () => 0.03,
-      (h) => 0.62 + h * 0.28,
-      1.7,
-    );
-  }
-  if (kind === "mud") {
-    return packSurface(
-      size,
-      (u, v) => {
-        const h = fbm(u * 9, v * 9, 5, 9, 9);
-        return [118 + h * 28, 92 + h * 18, 68 + h * 12];
-      },
-      10,
-      5,
-      0.55,
-      (h) => 0.7 + h * 0.22,
-      () => 0.02,
-      (h) => 0.5 + h * 0.38,
-      2.8,
-    );
-  }
-  if (kind === "ice") {
-    return packSurface(
-      size,
-      (u, v) => {
-        const h = fbm(u * 6, v * 6, 4, 6, 6);
-        return [214 + h * 20, 224 + h * 16, 230 + h * 14];
-      },
-      6,
-      4,
-      0.2,
-      (h) => 0.28 + h * 0.2,
-      () => 0.08,
-      (h) => 0.78 + h * 0.18,
-      1.4,
-    );
-  }
+export function makeRoadMaps(kind: "tarmac" | "shoulder", size: number): SurfaceMaps {
   if (kind === "shoulder") {
     return packSurface(
       size,
@@ -297,7 +240,7 @@ export function makeRoadMaps(kind: "tarmac" | "gravel" | "mud" | "ice" | "should
       const wear = Math.exp(-track * track * 80);
       const patch = fbm(u * 5, v * 3, 3, 5, 3);
       const grit = hash2(Math.floor(u * size), Math.floor(v * size)) - 0.5;
-      const tone = 118 + h * 12 + grain * 10 - wear * 8 - patch * 10 + grit * 34 - fracture(u, v) * 72;
+      const tone = 118 + h * 12 + grain * 10 - wear * 8 - patch * 10 + grit * 34;
       return [tone, tone * 1.01, tone * 1.03];
     },
     14,

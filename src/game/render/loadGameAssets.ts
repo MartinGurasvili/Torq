@@ -5,16 +5,20 @@ import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 import type { TrafficModels } from "./trafficFleet";
+import { genericTraffic, type TrafficName } from "./trafficAppearance";
 
 async function loadTraffic(gltf: GLTFLoader): Promise<TrafficModels> {
-  // The supplied models are for local evaluation only; see docs/game-assets.md.
-  if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
-    const [golf, audi, porsche] = await Promise.all(["golf", "audi", "porsche"].map(name =>
-      gltf.loadAsync(`/game/traffic-local/${name}.glb`).then(file => file.scene).catch(() => null)));
-    if (golf && audi && porsche) return { golf, audi, porsche };
+  // Supplied local models live in public/game/traffic-local/ (gitignored; see docs/game-assets.md).
+  const loopback = typeof location !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  async function load(name: TrafficName) {
+    if (loopback) {
+      const file = await gltf.loadAsync(`/game/traffic-local/${name}.glb`).catch(() => null);
+      if (file) return file.scene;
+    }
+    return genericTraffic(name);
   }
-  const { scene } = await gltf.loadAsync("/game/traffic.glb");
-  return { golf: scene, audi: scene, porsche: scene };
+  const [golf, audi, porsche] = await Promise.all([load("golf"), load("audi"), load("porsche")]);
+  return { golf, audi, porsche };
 }
 
 export type GameAssets = {
@@ -91,14 +95,24 @@ export async function loadGameAssets(renderer: Parameters<KTX2Loader["detectSupp
     mountains,
     sky,
     dispose() {
-      for (const car of new Set(Object.values(traffic))) car.traverse(node => {
-        if (!(node instanceof THREE.Mesh)) return;
-        node.geometry.dispose();
-        for (const mat of [node.material].flat()) {
-          for (const value of Object.values(mat)) if (value instanceof THREE.Texture) value.dispose();
-          mat.dispose();
-        }
-      });
+      const geometries = new Set<THREE.BufferGeometry>();
+      const materials = new Set<THREE.Material>();
+      const textures = new Set<THREE.Texture>();
+      for (const car of new Set(Object.values(traffic))) {
+        car.traverse((node) => {
+          if (!(node instanceof THREE.Mesh)) return;
+          geometries.add(node.geometry);
+          for (const mat of [node.material].flat()) {
+            materials.add(mat);
+            for (const value of Object.values(mat)) {
+              if (value instanceof THREE.Texture) textures.add(value);
+            }
+          }
+        });
+      }
+      geometries.forEach((value) => value.dispose());
+      materials.forEach((value) => value.dispose());
+      textures.forEach((value) => value.dispose());
       ktx2.dispose();
       asphalt.dispose();
     },

@@ -156,7 +156,7 @@ describe("concurrent local claim reserve spend", () => {
       runId: "run_drive_reserve_race",
       percent: 15,
       distanceMm: 3_000_000,
-      expiresAt: "2026-12-26T14:00:00.000Z",
+      expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
     });
     const bag = getBagForSubject(guest.subject.id);
     resetLocalDbForTests();
@@ -236,7 +236,7 @@ describe("concurrent local claim reserve spend", () => {
       runId: "run_drive_idem_race",
       percent: 10,
       distanceMm: 1_500_000,
-      expiresAt: "2026-12-26T14:00:00.000Z",
+      expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
     });
     const bag = getBagForSubject(guest.subject.id);
     resetLocalDbForTests();
